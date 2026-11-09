@@ -1,0 +1,244 @@
+<UserControl
+    x:Class="BeautyBrowser.Controls.SettingsPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        Ajustes dentro de la biblioteca: secciones chiquitas y filas propias (opciones con ✓, chips e
+        interruptores dibujados por nosotros). Nada de controles con el look de Windows.
+        Las filas dinámicas las arma SettingsPanel.xaml.cs.
+    -->
+    <ScrollViewer
+        Padding="6,0,6,6"
+        HorizontalScrollBarVisibility="Disabled"
+        VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="0,0,0,12">
+
+            <!-- Al iniciar -->
+            <TextBlock Style="{StaticResource BeautySectionLabel}" Text="Al iniciar" />
+            <Border Padding="2" Background="{StaticResource BeautySubtleFillBrush}" CornerRadius="10">
+                <StackPanel x:Name="StartupRows" />
+            </Border>
+
+            <!-- Buscador -->
+            <TextBlock Style="{StaticResource BeautySectionLabel}" Text="Buscador" />
+            <Border Padding="2" Background="{StaticResource BeautySubtleFillBrush}" CornerRadius="10">
+                <StackPanel x:Name="EngineRows" />
+            </Border>
+
+            <!-- Página de inicio -->
+            <TextBlock Style="{StaticResource BeautySectionLabel}" Text="Página de inicio y pestañas nuevas" />
+            <Grid
+                Height="38"
+                Padding="12,0,8,0"
+                Background="{StaticResource BeautySubtleFillBrush}"
+                ColumnSpacing="10"
+                CornerRadius="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <FontIcon
+                    FontSize="13"
+                    Foreground="{StaticResource BeautyTextSecondaryBrush}"
+                    Glyph="&#xE80F;" />
+                <TextBox
+                    x:Name="HomePageText"
+                    Grid.Column="1"
+                    Padding="0,8"
+                    VerticalAlignment="Center"
+                    FontSize="13"
+                    IsSpellCheckEnabled="False"
+                    KeyDown="HomePageText_KeyDown"
+                    LostFocus="HomePageText_LostFocus"
+                    PlaceholderText="https://www.google.com" />
+            </Grid>
+
+            <!-- Apariencia -->
+            <TextBlock Style="{StaticResource BeautySectionLabel}" Text="Apariencia" />
+            <Border Padding="12,10,12,12" Background="{StaticResource BeautySubtleFillBrush}" CornerRadius="10">
+                <StackPanel Spacing="8">
+                    <TextBlock FontSize="13" Text="Zoom de las páginas" />
+                    <Grid x:Name="ZoomChips" ColumnSpacing="4" />
+                    <TextBlock Margin="0,6,0,0" FontSize="13" Text="Tamaño de letra" />
+                    <Grid x:Name="FontChips" ColumnSpacing="4" />
+                    <TextBlock
+                        FontSize="11"
+                        Foreground="{StaticResource BeautyTextSecondaryBrush}"
+                        Text="Se aplica en el momento a todas las pestañas."
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- Descargas -->
+            <TextBlock Style="{StaticResource BeautySectionLabel}" Text="Descargas" />
+            <Border Padding="2" Background="{StaticResource BeautySubtleFillBrush}" CornerRadius="10">
+                <StackPanel>
+                    <Button
+                        MinHeight="50"
+                        Padding="12,7,10,7"
+                        Click="ChangeFolder_Click"
+                        Style="{StaticResource BeautyListRowButton}"
+                        ToolTipService.ToolTip="Elegir otra carpeta">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon FontSize="15" Glyph="&#xE8B7;" />
+                            <StackPanel Grid.Column="1" Spacing="1">
+                                <TextBlock FontSize="13" Text="Guardar en" />
+                                <TextBlock
+                                    x:Name="FolderText"
+                                    FontSize="11"
+                                    Foreground="{StaticResource BeautyTextSecondaryBrush}"
+                                    TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock
+                                Grid.Column="2"
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="{StaticResource BeautyAccentBrush}"
+                                Text="Cambiar" />
+                        </Grid>
+                    </Button>
+                    <Rectangle Height="1" Margin="40,0,10,0" Fill="{StaticResource BeautyDividerBrush}" />
+                    <StackPanel x:Name="DownloadToggles" />
+                </StackPanel>
+            </Border>
+
+            <!-- Privacidad y seguridad -->
+            <TextBlock Style="{StaticResource BeautySectionLabel}" Text="Privacidad y seguridad" />
+            <Border Padding="2" Background="{StaticResource BeautySubtleFillBrush}" CornerRadius="10">
+                <StackPanel>
+                    <StackPanel x:Name="PrivacyToggles" />
+                    <Rectangle Height="1" Margin="40,0,10,0" Fill="{StaticResource BeautyDividerBrush}" />
+                    <Button
+                        x:Name="ClearHistoryRow"
+                        MinHeight="50"
+                        Padding="12,7,10,7"
+                        Click="ClearHistory_Click"
+                        Style="{StaticResource BeautyListRowButton}">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon FontSize="15" Glyph="&#xE81C;" />
+                            <StackPanel Grid.Column="1" Spacing="1">
+                                <TextBlock FontSize="13" Text="Borrar historial" />
+                                <TextBlock
+                                    x:Name="ClearHistoryHint"
+                                    FontSize="11"
+                                    Foreground="{StaticResource BeautyTextSecondaryBrush}"
+                                    Text="Las páginas que visitaste en esta PC"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                    <Rectangle Height="1" Margin="40,0,10,0" Fill="{StaticResource BeautyDividerBrush}" />
+                    <Button
+                        x:Name="ClearCookiesRow"
+                        MinHeight="50"
+                        Padding="12,7,10,7"
+                        Click="ClearCookies_Click"
+                        Style="{StaticResource BeautyListRowButton}">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon FontSize="15" Glyph="&#xE72E;" />
+                            <StackPanel Grid.Column="1" Spacing="1">
+                                <TextBlock FontSize="13" Text="Borrar cookies y sesiones" />
+                                <TextBlock
+                                    x:Name="ClearCookiesHint"
+                                    FontSize="11"
+                                    Foreground="{StaticResource BeautyTextSecondaryBrush}"
+                                    Text="Vas a tener que volver a iniciar sesión en los sitios"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <!-- Idioma de las páginas -->
+            <TextBlock Style="{StaticResource BeautySectionLabel}" Text="Idioma preferido de las páginas" />
+            <Border Padding="2" Background="{StaticResource BeautySubtleFillBrush}" CornerRadius="10">
+                <StackPanel x:Name="LanguageRows" />
+            </Border>
+
+            <!-- Sistema -->
+            <TextBlock Style="{StaticResource BeautySectionLabel}" Text="Sistema" />
+            <Border Padding="2" Background="{StaticResource BeautySubtleFillBrush}" CornerRadius="10">
+                <StackPanel>
+                    <StackPanel x:Name="SystemToggles" />
+                    <!-- Aparece solo si cambiaste la aceleración: se aplica reiniciando -->
+                    <Button
+                        x:Name="RestartRow"
+                        MinHeight="44"
+                        Padding="12,6,12,6"
+                        Click="Restart_Click"
+                        Style="{StaticResource BeautyListRowButton}"
+                        Visibility="Collapsed">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="{StaticResource BeautyTextSecondaryBrush}"
+                                Text="Se aplica al reiniciar. Tus pestañas vuelven."
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                FontWeight="SemiBold"
+                                Foreground="{StaticResource BeautyAccentBrush}"
+                                Text="Reiniciar ahora" />
+                        </Grid>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <!-- Restablecer -->
+            <Button
+                x:Name="ResetRow"
+                MinHeight="50"
+                Margin="0,14,0,0"
+                Padding="12,7,10,7"
+                Click="Reset_Click"
+                Style="{StaticResource BeautyListRowButton}">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon FontSize="15" Glyph="&#xE777;" />
+                    <StackPanel Grid.Column="1" Spacing="1">
+                        <TextBlock FontSize="13" Text="Restablecer configuración" />
+                        <TextBlock
+                            x:Name="ResetHint"
+                            FontSize="11"
+                            Foreground="{StaticResource BeautyTextSecondaryBrush}"
+                            Text="Vuelve todo a como venía. No borra historial ni favoritos."
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+            </Button>
+
+            <!-- Acerca de -->
+            <TextBlock
+                x:Name="VersionText"
+                Margin="10,18,10,0"
+                FontSize="11"
+                Foreground="{StaticResource BeautyTextSecondaryBrush}"
+                TextWrapping="Wrap" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

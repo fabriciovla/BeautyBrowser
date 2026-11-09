@@ -1,0 +1,33 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        Recursos "lightweight" para superficies propias (la biblioteca): los controles dejan de verse
+        como los de Windows. Botones con hover gris translúcido y campos de texto planos, sin borde
+        ni la rayita de color abajo al enfocarlos (el campo lo dibuja quien lo contiene).
+        Uso: <X.Resources><ResourceDictionary Source="ms-appx:///Theme/BeautySurface.xaml" /></X.Resources>
+    -->
+
+    <!-- Botones -->
+    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#0C000000" />
+    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#16000000" />
+    <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent" />
+    <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#1F1F24" />
+    <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#1F1F24" />
+    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent" />
+    <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent" />
+
+    <!-- Campos de texto -->
+    <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+    <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent" />
+    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent" />
+    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent" />
+    <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#8A8A94" />
+    <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#8A8A94" />
+    <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#A6A6AE" />
+    <Thickness x:Key="TextControlBorderThemeThickness">0</Thickness>
+    <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+</ResourceDictionary>

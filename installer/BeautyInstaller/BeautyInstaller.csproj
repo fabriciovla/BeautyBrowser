@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Instalador de BeautyBrowser: un solo .exe (con .NET adentro) que lleva la app comprimida
+    (payload.zip, lo genera installer\build-installer.ps1) y la instala para el usuario actual.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>BeautyInstaller</RootNamespace>
+    <AssemblyName>BeautyBrowserSetup</AssemblyName>
+    <ApplicationIcon>../../assets/BeautyBrowser.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>0.1.1</Version>
+
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- La app a instalar. Sin payload (por ej. al compilar suelto) el instalador avisa y no instala. -->
+    <EmbeddedResource Include="payload.zip" LogicalName="payload.zip" Condition="Exists('payload.zip')" />
+    <Resource Include="../../assets/BeautyBrowser.png" Link="Assets/BeautyBrowser.png" />
+  </ItemGroup>
+</Project>
