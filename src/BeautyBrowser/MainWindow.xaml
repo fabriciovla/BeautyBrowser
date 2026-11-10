@@ -5,12 +5,11 @@
     xmlns:controls="using:BeautyBrowser.Controls"
     xmlns:kit="using:BeautyKit"
     xmlns:local="using:BeautyBrowser"
-    Title="BeautyBrowser">
+    Title="Beauty Browser">
 
     <!--
-        Capas (de abajo hacia arriba):
-        vidrio (Mica) → página (+ DevTools) → zona de arrastre → botones de ventana → sidebar →
-        biblioteca (historial/descargas/ajustes) → botón flotante de descargas → buscador → animaciones.
+        Layers, bottom to top: glass (Mica), page (and DevTools), drag zone, caption buttons, sidebar, library,
+        floating downloads button, command palette and animations.
     -->
     <Grid x:Name="Root" KeyboardAcceleratorPlacementMode="Hidden">
         <Grid.KeyboardAccelerators>
@@ -36,9 +35,33 @@
             <KeyboardAccelerator Key="Number7" Invoked="TabNumber_Invoked" Modifiers="Control" />
             <KeyboardAccelerator Key="Number8" Invoked="TabNumber_Invoked" Modifiers="Control" />
             <KeyboardAccelerator Key="Number9" Invoked="TabNumber_Invoked" Modifiers="Control" />
+            <!-- Chrome's usual shortcuts; zoom ones are added in code because + and - have no name here. -->
+            <KeyboardAccelerator Key="J" Invoked="Downloads_Invoked" Modifiers="Control" />
+            <KeyboardAccelerator Key="S" Invoked="ToggleDock_Invoked" Modifiers="Control" />
+            <KeyboardAccelerator Key="T" Invoked="ReopenTab_Invoked" Modifiers="Control,Shift" />
+            <KeyboardAccelerator Key="D" Invoked="Favorite_Invoked" Modifiers="Control" />
+            <KeyboardAccelerator Key="F" Invoked="Find_Invoked" Modifiers="Control" />
+            <KeyboardAccelerator Key="G" Invoked="FindNext_Invoked" Modifiers="Control" />
+            <KeyboardAccelerator Key="G" Invoked="FindPrevious_Invoked" Modifiers="Control,Shift" />
+            <KeyboardAccelerator Key="F3" Invoked="FindNext_Invoked" />
+            <KeyboardAccelerator Key="F3" Invoked="FindPrevious_Invoked" Modifiers="Shift" />
+            <KeyboardAccelerator Key="P" Invoked="Print_Invoked" Modifiers="Control" />
+            <KeyboardAccelerator Key="U" Invoked="ViewSource_Invoked" Modifiers="Control" />
+            <KeyboardAccelerator Key="J" Invoked="DevTools_Invoked" Modifiers="Control,Shift" />
+            <KeyboardAccelerator Key="Left" Invoked="Back_Invoked" Modifiers="Menu" />
+            <KeyboardAccelerator Key="Right" Invoked="Forward_Invoked" Modifiers="Menu" />
+            <KeyboardAccelerator Key="Home" Invoked="Home_Invoked" Modifiers="Menu" />
+            <KeyboardAccelerator Key="D" Invoked="FocusAddress_Invoked" Modifiers="Menu" />
+            <KeyboardAccelerator Key="F6" Invoked="FocusAddress_Invoked" />
         </Grid.KeyboardAccelerators>
 
-        <!-- ===== Página (+ DevTools acopladas a la derecha) con un marco fino de vidrio ===== -->
+        <!-- The theme color over the window glass (transparent for Classic, see AppTheme) and its grain. -->
+        <Border x:Name="ThemeTint" IsHitTestVisible="False" />
+        <controls:NoiseLayer />
+
+        <!-- The page (and docked DevTools) inside a thin glass frame. PageSlider slides it right while the library is
+             open, without changing its width. -->
+        <Grid x:Name="PageSlider">
         <Grid x:Name="PageArea" Margin="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -48,7 +71,6 @@
 
             <kit:BrowserView x:Name="WebView" CornerRadius="{StaticResource BeautyContentCornerRadius}" />
 
-            <!-- Divisor arrastrable entre la página y DevTools -->
             <local:ResizeHandle
                 x:Name="DevToolsSplitter"
                 Grid.Column="1"
@@ -64,7 +86,7 @@
                     <RowDefinition Height="32" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <!-- La X va a la izquierda: arriba a la derecha aparecen los botones de ventana. -->
+                <!-- The X goes on the left: the caption buttons appear on the top right. -->
                 <StackPanel
                     Padding="4,0,12,0"
                     Background="#F3F3F6"
@@ -75,25 +97,26 @@
                         VerticalAlignment="Center"
                         Click="CloseDevTools_Click"
                         Style="{StaticResource BeautyIconButton}"
-                        ToolTipService.ToolTip="Cerrar (F12)">
+                        ToolTipService.ToolTip="{local:T En='Close (F12)', Es='Cerrar (F12)'}">
                         <FontIcon FontSize="10" Glyph="&#xE711;" />
                     </Button>
                     <TextBlock
                         VerticalAlignment="Center"
                         FontSize="12"
                         Foreground="{StaticResource BeautyTextSecondaryBrush}"
-                        Text="Inspeccionar" />
+                        Text="{local:T En='Inspect', Es='Inspeccionar'}" />
                 </StackPanel>
                 <kit:BrowserView x:Name="DevToolsView" Grid.Row="1" />
             </Grid>
         </Grid>
+        </Grid>
 
         <!--
-            Botones de Windows: cuando aparecen, se recorta la parte de arriba de la página (sin moverla)
-            y se ve el mismo vidrio de la ventana (Mica) detrás de ellos. Ver SetCaptionShown.
+            When the caption buttons appear, the top of the page is clipped (not moved) so the same window glass shows
+            behind them. See SetCaptionShown.
         -->
 
-        <!-- Loader: barrita azul en el marco de arriba mientras carga la página (progreso real) -->
+        <!-- Load bar: a blue line on the top frame showing real progress. -->
         <Border
             x:Name="LoadBar"
             Width="0"
@@ -105,14 +128,161 @@
             IsHitTestVisible="False"
             Opacity="0" />
 
-        <!-- Zona para arrastrar la ventana: el marco y el borde de arriba de la página (crece con los botones) -->
+        <!-- Find in page (Ctrl+F): a floating card at the top right of the page. -->
+        <Border
+            x:Name="FindBar"
+            Width="340"
+            Height="44"
+            Margin="0,20,28,0"
+            Padding="12,0,4,0"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Top"
+            Background="{StaticResource BeautyCardBrush}"
+            BorderBrush="{StaticResource BeautyPanelBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="{StaticResource BeautyItemCornerRadius}"
+            Visibility="Collapsed">
+            <Border.Resources>
+                <ResourceDictionary Source="ms-appx:///Theme/BeautySurface.xaml" />
+            </Border.Resources>
+            <Grid ColumnSpacing="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon
+                    Margin="0,0,8,0"
+                    VerticalAlignment="Center"
+                    FontSize="13"
+                    Foreground="{StaticResource BeautyTextSecondaryBrush}"
+                    Glyph="&#xE721;" />
+                <TextBox
+                    x:Name="FindBox"
+                    Grid.Column="1"
+                    Padding="0,10"
+                    VerticalAlignment="Center"
+                    FontSize="13"
+                    IsSpellCheckEnabled="False"
+                    KeyDown="FindBox_KeyDown"
+                    PlaceholderText="{local:T En='Find in page', Es='Buscar en la página'}"
+                    TextChanged="FindBox_TextChanged" />
+                <TextBlock
+                    x:Name="FindCount"
+                    Grid.Column="2"
+                    Margin="6,0,6,0"
+                    VerticalAlignment="Center"
+                    FontSize="12"
+                    Foreground="{StaticResource BeautyTextSecondaryBrush}" />
+                <Button
+                    Grid.Column="3"
+                    Width="30"
+                    Height="30"
+                    Padding="0"
+                    Click="FindPrevious_Click"
+                    Style="{StaticResource BeautyIconButton}"
+                    ToolTipService.ToolTip="{local:T En='Previous (Shift+Enter)', Es='Anterior (Mayús+Enter)'}">
+                    <FontIcon FontSize="11" Glyph="&#xE70E;" />
+                </Button>
+                <Button
+                    Grid.Column="4"
+                    Width="30"
+                    Height="30"
+                    Padding="0"
+                    Click="FindNext_Click"
+                    Style="{StaticResource BeautyIconButton}"
+                    ToolTipService.ToolTip="{local:T En='Next (Enter)', Es='Siguiente (Enter)'}">
+                    <FontIcon FontSize="11" Glyph="&#xE70D;" />
+                </Button>
+                <Button
+                    Grid.Column="5"
+                    Width="30"
+                    Height="30"
+                    Padding="0"
+                    Click="FindClose_Click"
+                    Style="{StaticResource BeautyIconButton}"
+                    ToolTipService.ToolTip="{local:T En='Close (Esc)', Es='Cerrar (Esc)'}">
+                    <FontIcon FontSize="10" Glyph="&#xE711;" />
+                </Button>
+            </Grid>
+        </Border>
+
+        <!--
+            Peek: a link that would open another tab shows here over the page, growing from where it was clicked, with
+            close and open-as-tab buttons beside it.
+        -->
+        <Grid x:Name="PeekLayer" Visibility="Collapsed">
+            <Border x:Name="PeekScrim" Background="#3D000000" Tapped="PeekScrim_Tapped" />
+            <!-- PeekHost is animated on the GPU; inside is the card with its shadow. -->
+            <Grid x:Name="PeekHost" HorizontalAlignment="Left" VerticalAlignment="Top">
+                <Border
+                    x:Name="PeekCard"
+                    Background="White"
+                    BorderBrush="#29000000"
+                    BorderThickness="1"
+                    CornerRadius="12">
+                    <kit:BrowserView x:Name="PeekView" CornerRadius="11" />
+                </Border>
+            </Grid>
+            <StackPanel
+                x:Name="PeekActions"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Spacing="10">
+                <StackPanel.Resources>
+                    <SolidColorBrush x:Key="ButtonBackground" Color="#E61D1D22" />
+                    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FF34343B" />
+                    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FF45454D" />
+                    <SolidColorBrush x:Key="ButtonForeground" Color="White" />
+                    <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="White" />
+                    <SolidColorBrush x:Key="ButtonForegroundPressed" Color="White" />
+                    <SolidColorBrush x:Key="ButtonBorderBrush" Color="#33FFFFFF" />
+                    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#4DFFFFFF" />
+                    <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#4DFFFFFF" />
+                </StackPanel.Resources>
+                <Button
+                    Width="36"
+                    Height="36"
+                    Padding="0"
+                    Background="#E61D1D22"
+                    BorderThickness="1"
+                    Click="PeekClose_Click"
+                    CornerRadius="18"
+                    Foreground="White"
+                    ToolTipService.ToolTip="{local:T En='Close (Esc)', Es='Cerrar (Esc)'}"
+                    AutomationProperties.Name="{local:T En='Close mini window', Es='Cerrar mini ventana'}"
+                    UseSystemFocusVisuals="False">
+                    <FontIcon FontSize="12" Glyph="&#xE711;" />
+                </Button>
+                <Button
+                    Width="36"
+                    Height="36"
+                    Padding="0"
+                    Background="#E61D1D22"
+                    BorderThickness="1"
+                    Click="PeekExpand_Click"
+                    CornerRadius="18"
+                    Foreground="White"
+                    ToolTipService.ToolTip="{local:T En='Open as tab', Es='Abrir como pestaña'}"
+                    AutomationProperties.Name="{local:T En='Open as tab', Es='Abrir como pestaña'}"
+                    UseSystemFocusVisuals="False">
+                    <FontIcon FontSize="13" Glyph="&#xE740;" />
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- Window drag zone: the top frame, which grows with the caption buttons. The top of the page also drags from
+             empty spots (BrowserView.WindowDragZone). -->
         <Grid
             x:Name="AppTitleBar"
-            Height="28"
+            Height="8"
             VerticalAlignment="Top"
             Background="Transparent" />
 
-        <!-- ===== Sidebar: pegada al borde de la ventana (comparte las esquinas de Windows); aparece al llevar el mouse a la izquierda ===== -->
+        <!-- The sidebar sits on the window edge, sharing Windows' corners; it shows when the mouse reaches the left. -->
         <controls:Sidebar
             x:Name="Sidebar"
             Width="{StaticResource BeautySidebarWidthValue}"
@@ -122,17 +292,28 @@
             Opacity="0" />
 
         <!--
-            Biblioteca (descargas, espacios, historial, ajustes): riel + lista pegados al borde izquierdo,
-            sobre el mismo vidrio de la sidebar. La página sigue abierta y usable a la derecha.
+            The library: rail and list docked to the left edge on the sidebar glass, with the page still usable on the
+            right. LibraryHost slides on the GPU, so for XAML the panel never moves and its list is already built when
+            it comes in.
         -->
-        <controls:LibraryPanel
-            x:Name="Library"
+        <Grid
+            x:Name="LibraryHost"
             Width="432"
-            HorizontalAlignment="Left"
-            IsHitTestVisible="False"
-            Opacity="0" />
+            HorizontalAlignment="Left">
+            <controls:LibraryPanel x:Name="Library" IsHitTestVisible="False" />
+        </Grid>
 
-        <!-- Biblioteca flotante: aparece cuando descargás algo con la sidebar escondida -->
+        <!-- Tab preview, floating next to the sidebar. -->
+        <controls:TabPreview
+            x:Name="Preview"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
+            IsHitTestVisible="False"
+            Opacity="0"
+            PointerEntered="Preview_PointerEntered"
+            PointerExited="Preview_PointerExited" />
+
+        <!-- Floating downloads button: appears when something downloads while the sidebar is hidden. -->
         <Button
             x:Name="FloatingLibrary"
             Width="44"
@@ -148,7 +329,7 @@
             IsHitTestVisible="False"
             Opacity="0"
             RenderTransformOrigin="0.5,0.5"
-            ToolTipService.ToolTip="Descargas">
+            ToolTipService.ToolTip="{local:T En='Downloads', Es='Descargas'}">
             <Button.Resources>
                 <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#2A63D4" />
                 <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#2558BD" />
@@ -159,10 +340,14 @@
             <FontIcon FontSize="17" Foreground="White" Glyph="&#xE896;" />
         </Button>
 
-        <!-- Buscador (Ctrl+T / Ctrl+L) -->
         <controls:CommandPalette x:Name="Palette" Visibility="Collapsed" />
 
-        <!-- Capa de animaciones (descargas) -->
+        <controls:TabSwitcher x:Name="Switcher" />
+
+        <!-- Animation layer (downloads). -->
         <Canvas x:Name="EffectsLayer" IsHitTestVisible="False" />
+
+        <!-- Onboarding covers everything on first run. See Controls/Onboarding. -->
+        <Grid x:Name="OnboardingHost" Visibility="Collapsed" />
     </Grid>
 </Window>

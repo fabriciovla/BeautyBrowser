@@ -1,21 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    BeautyKit: la capa de motor de BeautyBrowser (equivalente al ADK de Arc).
-    La UI solo habla con BeautyKit; nunca con el motor directamente.
-    Motor: Chromium vía CEF (Chromium Embedded Framework), usando CefSharp.
-    El día que haya un fork propio de Chromium, se compila CEF sobre ese fork
-    y la UI no cambia.
+    BeautyKit is the engine layer. The UI only talks to BeautyKit, never to the engine directly. The engine is Chromium
+    through CEF (Chromium Embedded Framework) and CefSharp.
   -->
   <PropertyGroup>
     <OutputType>Library</OutputType>
     <RootNamespace>BeautyKit</RootNamespace>
-    <!-- Requerido por [LibraryImport] (llamadas a Win32). -->
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Chromium 156. La versión de CefSharp sigue a la de Chromium. -->
+    <!-- The CefSharp version follows Chromium's: 156. -->
     <PackageReference Include="CefSharp.OffScreen.NETCore" Version="156.0.150" />
-    <!-- Direct3D 11 / DXGI: las páginas pasan de la GPU de Chromium a la pantalla sin copiarse a la CPU. -->
+    <!-- Direct3D 11 and DXGI: pages go from Chromium's GPU textures to the screen without touching the CPU. -->
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
   </ItemGroup>
 </Project>

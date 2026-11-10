@@ -13,10 +13,9 @@ using Microsoft.UI.Xaml.Media.Imaging;
 namespace BeautyKit;
 
 /// <summary>
-/// Una pestaña: un navegador Chromium que dibuja "offscreen" (sin ventana propia).
-/// Cada frame se copia a un bitmap que <see cref="BrowserView"/> muestra dentro de la UI,
-/// y BrowserView le reenvía el mouse y el teclado. Así trabaja también WebView2 dentro de WinUI.
-/// Todo el estado observable se publica en el hilo de UI.
+/// A tab: a Chromium browser that renders offscreen. <see cref="BrowserView"/> shows its frames inside the UI and
+/// forwards mouse and keyboard input, the same way WebView2 works inside WinUI. Observable state is always raised on
+/// the UI thread.
 /// </summary>
 public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
 {
@@ -25,13 +24,12 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
     private readonly nint _hostWindow;
     private bool _disposed;
 
-    // Geometría de la vista (en DIPs) y escala de pantalla.
     private int _viewWidth = 1;
     private int _viewHeight = 1;
     private double _scale = 1;
-    private (int X, int Y) _viewOffsetPx; // posición de la vista dentro de la ventana, en píxeles
+    private (int X, int Y) _viewOffsetPx; // the view's position inside the window, in pixels
 
-    private string _title = "Nueva pestaña";
+    private string _title = L.T("New tab", "Nueva pestaña");
     private string _url;
     private ImageSource? _favicon;
     private string? _faviconUrl;
@@ -48,6 +46,7 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
 
         var browserSettings = CefSharp.Core.ObjectFactory.CreateBrowserSettings(autoDispose: true);
         browserSettings.WindowlessFrameRate = FrameRate;
+        browserSettings.BackgroundColor = 0xFFFFFFFF; // opaque (see BrowserEngine)
         _zoomLevel = ZoomLevelFor(DefaultZoomPercent);
 
         _browser = new ChromiumWebBrowser(url, browserSettings, automaticallyCreateBrowser: false)
@@ -56,11 +55,13 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
             LifeSpanHandler = new TabLifeSpanHandler(this),
             MenuHandler = new TabContextMenuHandler(this),
             DownloadHandler = new TabDownloadHandler(this),
-            RequestHandler = new TabRequestHandler(),
+            RequestHandler = new TabRequestHandler(this),
+            FindHandler = new TabFindHandler(this),
         };
         _browser.RenderHandler = new TabRenderHandler(this);
+        _browser.JavascriptMessageReceived += OnJavascriptMessage; // playing media (BrowserTab.Media)
 
-        _browser.TitleChanged += (_, e) => OnUi(() => Title = string.IsNullOrWhiteSpace(e.Title) ? Url : e.Title);
+        _browser.TitleChanged += (_, e) => OnUi(() => Title = ReadableTitle(e.Title, Url));
         _browser.AddressChanged += (_, e) => OnUi(() => Url = e.Address);
         _browser.LoadingStateChanged += (_, e) => OnUi(() =>
         {
@@ -68,23 +69,49 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
             CanGoBack = e.CanGoBack;
             CanGoForward = e.CanGoForward;
         });
-        // Zoom de la pestaña (el predeterminado o el que elegiste): Chromium lo guarda por sitio,
-        // así que se vuelve a aplicar cada vez que empieza a cargar una página.
+        // Pages that declare no icon fall back to the site's /favicon.ico, as Chrome does.
+        _browser.FrameLoadEnd += (_, e) =>
+        {
+            if (!e.Frame.IsMain) return;
+            OnUi(() =>
+            {
+                if (_faviconPending || !Uri.TryCreate(Url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return;
+                if (_faviconUrl is not null && _faviconHost == uri.Host) return; // it already has this site's icon
+                _ = ResolveFaviconAsync([$"{uri.Scheme}://{uri.Authority}/favicon.ico"]);
+            });
+        };
+        // Chromium remembers zoom per site, so the tab's zoom is applied again whenever a page starts loading.
         _browser.FrameLoadStart += (_, e) =>
         {
-            if (e.Frame.IsMain) OnUi(() => Host()?.SetZoomLevel(_zoomLevel));
+            if (!e.Frame.IsMain) return;
+            OnUi(() =>
+            {
+                Host()?.SetZoomLevel(_zoomLevel);
+                ResetBlockedCount(); // another page: the blocked counter starts over
+                ClearMedia();        // and whatever played on the previous one stopped
+            });
         };
 
+        // If the view focused the tab before Chromium finished creating the browser, that focus event was lost and
+        // the page would never get keyboard input, so it is sent again now.
+        _browser.BrowserInitialized += (_, _) => OnUi(() => { if (_focused) Host()?.SendFocusEvent(true); });
+
         var windowInfo = CefSharp.Core.ObjectFactory.CreateWindowInfo();
-        windowInfo.SetAsWindowless(hostWindow); // la ventana principal se usa como dueña de diálogos/menús
-        windowInfo.SharedTextureEnabled = UseGpu; // frames en la GPU (OnAcceleratedPaint), sin pasar por la CPU
+        windowInfo.SetAsWindowless(hostWindow); // the main window owns native dialogs and menus
+        windowInfo.SharedTextureEnabled = UseGpu; // frames stay on the GPU (OnAcceleratedPaint)
         _browser.CreateBrowser(windowInfo, browserSettings);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    /// <summary>La página quiere abrir una ventana nueva (target=_blank, window.open…).</summary>
+    /// <summary>The page wants a new window (target=_blank, window.open…).</summary>
     public event EventHandler<string>? NewTabRequested;
+
+    /// <summary>
+    /// A plain click on a link that opens another tab. The app shows it in a mini window over the page, like Arc's
+    /// Peek; without a listener it opens as a tab.
+    /// </summary>
+    public event EventHandler<string>? PeekRequested;
 
     public string Title { get => _title; private set => Set(ref _title, value); }
     public string Url { get => _url; private set => Set(ref _url, value); }
@@ -92,16 +119,15 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
     public string? FaviconUrl { get => _faviconUrl; private set => Set(ref _faviconUrl, value); }
     public bool IsLoading { get => _isLoading; private set => Set(ref _isLoading, value); }
 
-    /// <summary>Progreso real de carga de la página (0 a 1), según Chromium.</summary>
+    /// <summary>Real page load progress from 0 to 1, as reported by Chromium.</summary>
     public double LoadProgress { get => _loadProgress; private set => Set(ref _loadProgress, value); }
     private double _loadProgress = 1;
 
     public bool CanGoBack { get => _canGoBack; private set => Set(ref _canGoBack, value); }
     public bool CanGoForward { get => _canGoForward; private set => Set(ref _canGoForward, value); }
 
-    // ===== Navegación =====
 
-    /// <summary>Navega a una URL o, si el texto no parece una URL, lo busca.</summary>
+    /// <summary>Navigates to a URL, or searches the text when it does not look like one.</summary>
     public void Navigate(string input) => _browser.LoadUrl(InputToUrl(input));
 
     public void GoBack() { if (_browser.IsBrowserInitialized) _browser.Back(); }
@@ -119,7 +145,7 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
             return "http://" + input;
 
         if (Uri.TryCreate(input, UriKind.Absolute, out var uri) &&
-            uri.Scheme is "http" or "https" or "file" or "about" or "chrome" or "view-source")
+            uri.Scheme is "http" or "https" or "file" or "about" or "chrome" or "view-source" or StartPage.Scheme)
             return uri.ToString();
 
         if (!input.Contains(' ') && input.Contains('.'))
@@ -128,21 +154,18 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
         return string.Format(SearchUrlTemplate, Uri.EscapeDataString(input));
     }
 
-    // ===== Render (lo consume BrowserView) =====
 
-    /// <summary>Último frame de la página.</summary>
     internal WriteableBitmap? Frame { get; private set; }
 
-    /// <summary>Último frame del popup (menús desplegables de &lt;select&gt;, etc.).</summary>
+    /// <summary>Last frame of the popup widget (&lt;select&gt; dropdowns and the like).</summary>
     internal WriteableBitmap? PopupFrame { get; private set; }
 
-    /// <summary>Posición y tamaño del popup, en DIPs relativos a la vista. Null si está cerrado.</summary>
+    /// <summary>Popup position and size in DIPs relative to the view, or null when it is closed.</summary>
     internal Windows.Foundation.Rect? PopupBounds { get; private set; }
 
-    /// <summary>Cambió el bitmap del frame/popup (no su contenido) o el estado del popup.</summary>
+    /// <summary>The frame or popup bitmap was replaced (not just its content), or the popup opened or closed.</summary>
     internal event Action? VisualChanged;
 
-    /// <summary>La página pidió otro cursor (mano sobre links, I-beam sobre texto…).</summary>
     internal event Action<CursorType>? CursorChanged;
 
     internal void Resize(int widthDip, int heightDip, double scale, (int X, int Y) offsetPx)
@@ -168,7 +191,6 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
         if (_browser.IsBrowserInitialized) _browser.GetBrowserHost().WasHidden(hidden);
     }
 
-    // ===== Input (lo envía BrowserView) =====
 
     internal void SendMouseMove(int x, int y, CefEventFlags flags, bool leave)
     {
@@ -187,7 +209,13 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
 
     internal void SendKey(KeyEvent keyEvent) => Host()?.SendKeyEvent(keyEvent);
 
-    internal void SendFocus(bool focused) => Host()?.SendFocusEvent(focused);
+    private bool _focused; // what the view asked for, replayed once the browser is ready
+
+    internal void SendFocus(bool focused)
+    {
+        _focused = focused;
+        Host()?.SendFocusEvent(focused);
+    }
 
     internal void SendCaptureLost()
     {
@@ -197,7 +225,6 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
 
     private IBrowserHost? Host() => _browser.IsBrowserInitialized && !_disposed ? _browser.GetBrowserHost() : null;
 
-    // ===== Paint =====
 
     private unsafe void Paint(bool popup, nint buffer, int width, int height)
     {
@@ -212,10 +239,11 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
             replaced = true;
         }
 
-        // CEF entrega BGRA, el mismo formato que WriteableBitmap.
+        // CEF delivers BGRA, the same format as WriteableBitmap.
         using (var stream = bitmap.PixelBuffer.AsStream())
             stream.Write(new ReadOnlySpan<byte>((void*)buffer, width * height * 4));
         bitmap.Invalidate();
+        if (!popup) FrameChanged();
 
         if (replaced) VisualChanged?.Invoke();
     }
@@ -228,7 +256,6 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
         DisposeGpu();
     }
 
-    // ===== Internos =====
 
     private void OnUi(Action action)
     {
@@ -249,8 +276,7 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
 
     private struct NativePoint { public int X, Y; }
 
-    // ===== Handlers de CEF =====
-    // Con el "external message pump" CEF corre en el hilo de UI; OnUi igual protege por si cambia.
+    // With the external message pump CEF runs on the UI thread; OnUi still guards against that changing.
 
     private sealed class TabRenderHandler(BrowserTab tab) : IRenderHandler
     {
@@ -258,7 +284,7 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
 
         public Rect GetViewRect() => new(0, 0, tab._viewWidth, tab._viewHeight);
 
-        // Para ubicar menús contextuales y diálogos nativos en la pantalla.
+        // Used to place context menus and native dialogs on screen.
         public bool GetScreenPoint(int viewX, int viewY, out int screenX, out int screenY)
         {
             var origin = new NativePoint();
@@ -277,16 +303,16 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
         public void OnCursorChange(nint cursor, CursorType type, CursorInfo customCursorInfo) =>
             tab.OnUi(() => tab.CursorChanged?.Invoke(type));
 
-        // Arrastre que empieza en la página: lo resolvemos dentro de la página (ver BrowserTab.Features).
+        // Drags that start in the page are handled inside the page (see BrowserTab.Features).
         public bool StartDragging(IDragData dragData, DragOperationsMask mask, int x, int y) =>
             tab.BeginInternalDrag(mask, dragData, x, y);
 
-        // CEF avisa qué operación aceptaría la página en el punto actual.
+        // CEF reports which operation the page would accept at the current point.
         public void UpdateDragCursor(DragOperationsMask operation) => tab._dragOperation = operation;
 
         public void OnPopupShow(bool show) => tab.OnUi(() =>
         {
-            if (show) return; // el tamaño llega en OnPopupSize
+            if (show) return; // the size arrives in OnPopupSize
             tab.PopupBounds = null;
             tab.PopupFrame = null;
             tab._gpuPopup?.Dispose();
@@ -307,6 +333,90 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
         public void Dispose() { }
     }
 
+    private bool _faviconPending;
+    private string? _faviconHost; // the site the shown favicon belongs to
+
+    /// <summary>
+    /// Picks the best favicon candidate and shows it only once it has been read: if the best one fails the rest are
+    /// tried, then the site's /favicon.ico. When none works the tab keeps no favicon (the list shows a globe) rather
+    /// than an empty square.
+    /// </summary>
+    private async Task ResolveFaviconAsync(IReadOnlyList<string> candidates)
+    {
+        var request = ++_faviconRequest;
+        _faviconPending = true;
+        try
+        {
+            var options = new List<string>();
+            var best = await Favicons.PickBestAsync(candidates);
+            // Windows may render an SVG incompletely (it skips text, for instance), so the larger apple-touch-icon,
+            // a regular image, is tried first.
+            if (best is not null && Favicons.IsSvgUrl(best))
+            {
+                var touch = await TouchIconsAsync();
+                if (request != _faviconRequest || _disposed) return;
+                options.AddRange(touch);
+            }
+            if (best is not null && !options.Contains(best)) options.Add(best);
+            options.AddRange(candidates.Where(c => !options.Contains(c)));
+            if (Uri.TryCreate(Url, UriKind.Absolute, out var page) && page.Scheme is "http" or "https")
+            {
+                var root = $"{page.Scheme}://{page.Authority}/favicon.ico";
+                if (!options.Contains(root)) options.Add(root);
+            }
+
+            foreach (var url in options)
+            {
+                var image = await Favicons.LoadAsync(url);
+                if (request != _faviconRequest || _disposed) return; // the page changed meanwhile
+                if (image is null) continue;
+                Favicon = image;
+                FaviconUrl = url;
+                _faviconHost = page?.Host;
+                return;
+            }
+        }
+        finally
+        {
+            if (request == _faviconRequest) _faviconPending = false;
+        }
+    }
+
+    /// <summary>The page's apple-touch-icons, images of about 180 px.</summary>
+    private async Task<List<string>> TouchIconsAsync()
+    {
+        try
+        {
+            if (!_browser.IsBrowserInitialized || _browser.GetMainFrame() is not { IsValid: true } frame) return [];
+            const string script =
+                "Array.from(document.querySelectorAll('link[rel~=\"apple-touch-icon\"],link[rel~=\"apple-touch-icon-precomposed\"]'))" +
+                ".map(l => l.href).filter(h => h.startsWith('http')).join('\\n')";
+            var response = await frame.EvaluateScriptAsync(script, timeout: TimeSpan.FromSeconds(2));
+            return response.Success && response.Result is string { Length: > 0 } list
+                ? list.Split('\n', StringSplitOptions.RemoveEmptyEntries).Distinct().ToList()
+                : [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// The title to show. When the page has none (Chromium sends the address as the title), the site name:
+    /// "youtube.com" rather than "https://www.youtube.com/watch?v=…".
+    /// </summary>
+    private static string ReadableTitle(string? title, string url)
+    {
+        var looksLikeUrl = string.IsNullOrWhiteSpace(title) || title == url ||
+                           title.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                           title.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        if (!looksLikeUrl) return title!;
+        return Uri.TryCreate(string.IsNullOrWhiteSpace(title) ? url : title, UriKind.Absolute, out var uri) && uri.Host.Length > 0
+            ? uri.Host.Replace("www.", "")
+            : url;
+    }
+
     private sealed class TabDisplayHandler(BrowserTab tab) : CefSharp.Handler.DisplayHandler
     {
         protected override void OnFullscreenModeChange(IWebBrowser chromiumWebBrowser, IBrowser browser, bool fullscreen) =>
@@ -317,16 +427,9 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
 
         protected override void OnFaviconUrlChange(IWebBrowser chromiumWebBrowser, IBrowser browser, IList<string> urls)
         {
-            // La página puede declarar varios (16 px, 32 px, SVG…): se queda con el que mejor se ve, no con el primero.
+            // A page may declare several icons (16 px, 32 px, SVG…): keep the best looking one, not the first.
             var candidates = urls.ToList();
-            tab.OnUi(async () =>
-            {
-                var request = ++tab._faviconRequest;
-                var url = await Favicons.PickBestAsync(candidates);
-                if (request != tab._faviconRequest || tab._disposed) return; // ya cambió de página
-                tab.Favicon = Favicons.FromUrl(url);
-                tab.FaviconUrl = tab.Favicon is null ? null : url;
-            });
+            tab.OnUi(() => _ = tab.ResolveFaviconAsync(candidates));
         }
     }
 
@@ -338,10 +441,22 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
             ref bool noJavascriptAccess, out IWebBrowser? newBrowser)
         {
             newBrowser = null;
-            // Ventanas emergentes que la página abre sola (sin un clic tuyo): bloqueadas si así lo elegiste.
+            // Popups the page opens without a user gesture are blocked when the setting is on.
             if (BlockPopups && !userGesture) return true;
-            tab.OnUi(() => tab.NewTabRequested?.Invoke(tab, targetUrl));
-            return true; // cancelamos el popup: lo abre la app como pestaña
+            // Ads that open "on your click" (popunders on streaming sites) are closed by the blocker.
+            if (Blocking.ContentBlocker.IsAdPopup(targetUrl, frame?.Url ?? browser?.MainFrame?.Url))
+            {
+                tab.CountBlocked();
+                return true;
+            }
+            // Ctrl+click or middle click (background tab) opens a regular tab; a plain click opens the mini window.
+            var peek = userGesture && targetDisposition is not WindowOpenDisposition.NewBackgroundTab;
+            tab.OnUi(() =>
+            {
+                if (peek && tab.PeekRequested is { } handler) handler(tab, targetUrl);
+                else tab.NewTabRequested?.Invoke(tab, targetUrl);
+            });
+            return true; // cancel the popup: the app opens it
         }
     }
 }

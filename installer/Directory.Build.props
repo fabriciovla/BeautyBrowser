@@ -1,6 +1,3 @@
 <Project>
-  <!--
-    El instalador es una app WPF aparte: este archivo vacío corta la herencia del
-    Directory.Build.props de la raíz (WinUI, Windows App SDK), que no le corresponde.
-  -->
+  <!-- The installer is a separate WPF app: this empty file stops the root Directory.Build.props (WinUI) from applying. -->
 </Project>

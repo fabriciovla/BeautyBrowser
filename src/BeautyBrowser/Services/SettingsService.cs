@@ -13,8 +13,8 @@ public record PageLanguageOption(string Name, string Languages);
 public enum StartupMode { HomePage, RestoreTabs }
 
 /// <summary>
-/// Configuración del navegador (guardada en SQLite). Cada cambio se aplica en el momento a las
-/// pestañas (vía las opciones de BrowserTab) salvo la aceleración por hardware, que necesita reiniciar.
+/// Browser settings, stored in SQLite. Every change applies to the tabs right away (through BrowserTab's options),
+/// except hardware acceleration, which needs a restart.
 /// </summary>
 public sealed class SettingsService
 {
@@ -38,10 +38,10 @@ public sealed class SettingsService
 
     public static readonly IReadOnlyList<int> ZoomOptions = [80, 90, 100, 110, 125, 150];
 
-    /// <summary>Tamaño de letra: el predeterminado y el mínimo (el mínimo es lo que se nota en casi todos los sitios).</summary>
+    /// <summary>Page font size: the default and the minimum (the minimum is what nearly every site notices).</summary>
     public static readonly IReadOnlyList<(string Name, int Size, int Minimum)> FontSizeOptions =
     [
-        ("Chica", 14, 0), ("Normal", 16, 0), ("Grande", 18, 14), ("Enorme", 22, 18),
+        (L.T("Small", "Chica"), 14, 0), (L.T("Normal", "Normal"), 16, 0), (L.T("Large", "Grande"), 18, 14), (L.T("Huge", "Enorme"), 22, 18),
     ];
 
     public const string DefaultHomePage = "https://www.google.com";
@@ -55,7 +55,6 @@ public sealed class SettingsService
         ApplyToEngine();
     }
 
-    // ===== Al iniciar =====
 
     public StartupMode Startup
     {
@@ -64,7 +63,6 @@ public sealed class SettingsService
         set => Save("startup_mode", value.ToString());
     }
 
-    // ===== Buscador y página de inicio =====
 
     public string SearchEngine
     {
@@ -78,7 +76,6 @@ public sealed class SettingsService
         set => Save("home_url", value);
     }
 
-    // ===== Apariencia =====
 
     public int DefaultZoom
     {
@@ -96,7 +93,101 @@ public sealed class SettingsService
         }
     }
 
-    // ===== Descargas =====
+    /// <summary>The browser color (see <see cref="AppTheme"/>): it tints the glass and is the accent.</summary>
+    public string ThemeKey
+    {
+        get => AppTheme.Find(_db.GetSetting("theme", "classic")).Key;
+        set => Save("theme", value);
+    }
+
+    /// <summary>Whether onboarding (the first-run setup inside the browser) is done.</summary>
+    public bool OnboardingDone
+    {
+        get => GetBool("onboarding_done", false);
+        set => Save("onboarding_done", value);
+    }
+
+    // Glass texture of the sidebar, the library and the window edges.
+
+    /// <summary>Noise textures: the stored key and the shown name.</summary>
+    public static readonly IReadOnlyList<(string Key, string Name)> GlassTextures =
+    [
+        ("grain", L.T("Grain", "Grano")), ("sand", L.T("Sand", "Arena")), ("fine", L.T("Fine", "Fino")), ("paper", L.T("Paper", "Papel")), ("tweed", "Tweed"), ("denim", "Denim"),
+    ];
+
+    public const string DefaultGlassTexture = "grain";
+
+    public string GlassTexture
+    {
+        get
+        {
+            var key = _db.GetSetting("glass_texture", DefaultGlassTexture);
+            foreach (var texture in GlassTextures)
+                if (texture.Key == key) return key;
+            return DefaultGlassTexture;
+        }
+        set => Save("glass_texture", value);
+    }
+
+    /// <summary>Grain amount from 0 to 100%. Starts from the old setting (None/Soft/Medium/Strong) when it exists.</summary>
+    public int GlassGrain
+    {
+        get => Math.Clamp(GetInt("glass_grain", LegacyGlassGrain()), 0, 100);
+        set => Save("glass_grain", Math.Clamp(value, 0, 100).ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Grain softness: 0 is sharp, 100 very blurred.</summary>
+    public int GlassSoftness
+    {
+        get => Math.Clamp(GetInt("glass_softness", 0), 0, 100);
+        set => Save("glass_softness", Math.Clamp(value, 0, 100).ToString(CultureInfo.InvariantCulture));
+    }
+
+    private int LegacyGlassGrain() => GetInt("glass_noise", 0) switch { 1 => 20, 2 => 36, 3 => 60, _ => 0 };
+
+    /// <summary>"Reset" on the texture card: grain, no noise, sharp.</summary>
+    public void ResetGlass()
+    {
+        _db.SetSetting("glass_texture", DefaultGlassTexture);
+        _db.SetSetting("glass_grain", "0");
+        _db.SetSetting("glass_softness", "0");
+        SettingsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+
+    /// <summary>Pinned sidebar (the page shifts over). Remembered between sessions.</summary>
+    public bool SidebarDocked
+    {
+        get => GetBool("sidebar_docked", false);
+        set => Save("sidebar_docked", value);
+    }
+
+    /// <summary>Seconds with the mouse still before the floating sidebar hides; 0 means never.</summary>
+    public static readonly IReadOnlyList<(string Name, int Seconds)> SidebarIdleOptions =
+    [
+        ("2 s", 2), ("3 s", 3), ("5 s", 5), (L.T("Never", "Nunca"), 0),
+    ];
+
+    public int SidebarIdleSeconds
+    {
+        get => GetInt("sidebar_idle_seconds", 3);
+        set => Save("sidebar_idle_seconds", value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Preview when hovering a tab.</summary>
+    public bool TabPreviews
+    {
+        get => GetBool("tab_previews", true);
+        set => Save("tab_previews", value);
+    }
+
+    /// <summary>The blue line at the top while a page loads.</summary>
+    public bool ShowLoadBar
+    {
+        get => GetBool("show_load_bar", true);
+        set => Save("show_load_bar", value);
+    }
+
 
     public string DownloadsFolder
     {
@@ -113,7 +204,6 @@ public sealed class SettingsService
         set => Save("ask_where_to_save", value);
     }
 
-    // ===== Privacidad y seguridad =====
 
     public bool BlockThirdPartyCookies
     {
@@ -133,11 +223,10 @@ public sealed class SettingsService
         set => Save("block_popups", value);
     }
 
-    // ===== Idioma =====
 
     public string PageLanguages
     {
-        get => _db.GetSetting("page_languages", AvailablePageLanguages[0].Languages);
+        get => _db.GetSetting("page_languages", AvailablePageLanguages[L.Spanish ? 0 : 2].Languages);
         set
         {
             Save("page_languages", value);
@@ -145,18 +234,16 @@ public sealed class SettingsService
         }
     }
 
-    // ===== Sistema =====
 
-    /// <summary>Usar la GPU para dibujar páginas. Se aplica al reiniciar BeautyBrowser.</summary>
+    /// <summary>Render pages on the GPU. Applies after restarting BeautyBrowser.</summary>
     public bool HardwareAcceleration
     {
         get => GetBool("hardware_acceleration", true);
         set => Save("hardware_acceleration", value);
     }
 
-    // ===== Restablecer =====
 
-    /// <summary>Vuelve toda la configuración a los valores predeterminados (no borra historial ni favoritos).</summary>
+    /// <summary>Resets every setting to its default; history and favorites stay.</summary>
     public void ResetToDefaults()
     {
         _db.ClearSettings();
@@ -165,7 +252,6 @@ public sealed class SettingsService
         SettingsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    // ===== Datos de navegación =====
 
     public string GetCurrentSearchTemplate()
     {
@@ -190,14 +276,13 @@ public sealed class SettingsService
             }
             catch
             {
-                // Chromium todavía no está listo: no hay cookies que borrar.
+                // Chromium is not ready yet, so there are no cookies to delete.
             }
         }
     }
 
-    // ===== Internos =====
 
-    /// <summary>Pasa la configuración a las pestañas (BeautyKit).</summary>
+    /// <summary>Pushes the settings to the tabs (BeautyKit).</summary>
     private void Apply()
     {
         BrowserTab.SearchUrlTemplate = GetCurrentSearchTemplate();
@@ -210,7 +295,7 @@ public sealed class SettingsService
         BrowserTab.BlockPopups = BlockPopups;
     }
 
-    /// <summary>Lo que Chromium guarda como preferencia global (en vivo). Sin Chromium iniciado, no hace nada.</summary>
+    /// <summary>What Chromium stores as a global preference, live. Does nothing before Chromium starts.</summary>
     private void ApplyToEngine()
     {
         var size = FontSize;

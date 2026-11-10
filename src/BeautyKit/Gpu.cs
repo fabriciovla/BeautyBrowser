@@ -6,9 +6,9 @@ using Vortice.DXGI;
 namespace BeautyKit;
 
 /// <summary>
-/// La placa de video, compartida por todas las pestañas. Chromium dibuja cada frame en la GPU y nos pasa
-/// la textura (sin copiarla a la memoria normal); la copiamos GPU→GPU a la pantalla (ver BrowserView.Gpu).
-/// Todo se usa desde el hilo de UI, que es también el de Chromium (external message pump).
+/// The Direct3D device shared by every tab. Chromium renders each frame on the GPU and hands over the texture, which
+/// is copied GPU to GPU to the screen (see BrowserView.Gpu). Everything runs on the UI thread, which is also
+/// Chromium's thread (external message pump).
 /// </summary>
 internal static class Gpu
 {
@@ -18,18 +18,17 @@ internal static class Gpu
 
     public static bool IsAvailable => _device is not null;
 
-    /// <summary>Para el registro de diagnóstico (gpu.log): placa, cuadros mostrados y fallidos.</summary>
     public static string AdapterName { get; private set; } = "";
     public static long FramesPresented;
     public static long FramesFailed;
     public static string? LastError;
-    public static ID3D11Device1 Device => _device ?? throw new InvalidOperationException("GPU no iniciada");
-    public static ID3D11DeviceContext Context => _context ?? throw new InvalidOperationException("GPU no iniciada");
-    public static IDXGIFactory2 Factory => _factory ?? throw new InvalidOperationException("GPU no iniciada");
+    public static ID3D11Device1 Device => _device ?? throw new InvalidOperationException("GPU not initialized");
+    public static ID3D11DeviceContext Context => _context ?? throw new InvalidOperationException("GPU not initialized");
+    public static IDXGIFactory2 Factory => _factory ?? throw new InvalidOperationException("GPU not initialized");
 
     /// <summary>
-    /// Crea el dispositivo en el adaptador predeterminado: el mismo que usa el proceso de GPU de Chromium
-    /// (una textura compartida solo se puede abrir desde la misma placa).
+    /// Creates the device on the default adapter, the same one Chromium's GPU process uses: a shared texture can only
+    /// be opened from the adapter that created it.
     /// </summary>
     public static bool TryInitialize()
     {
@@ -42,7 +41,7 @@ internal static class Gpu
                 out ID3D11Device? device, out ID3D11DeviceContext? context);
             if (result.Failure || device is null || context is null)
             {
-                Trace($"D3D11CreateDevice falló (0x{result.Code:X8})");
+                Trace($"D3D11CreateDevice failed (0x{result.Code:X8})");
                 return false;
             }
 
@@ -58,7 +57,7 @@ internal static class Gpu
         }
         catch (Exception ex)
         {
-            Trace("No se pudo iniciar la GPU: " + ex.Message);
+            Trace("Could not start the GPU: " + ex.Message);
             Shutdown();
             return false;
         }
@@ -66,6 +65,7 @@ internal static class Gpu
 
     public static void Shutdown()
     {
+        GpuCorners.Release();
         _factory?.Dispose();
         _context?.Dispose();
         _device?.Dispose();
@@ -74,7 +74,6 @@ internal static class Gpu
         _device = null;
     }
 
-    /// <summary>Copia la textura compartida de Chromium a <paramref name="target"/> (la recrea si cambió el tamaño).</summary>
     public static void CopyShared(nint sharedHandle, ref ID3D11Texture2D? target)
     {
         using var shared = Device.OpenSharedResource1<ID3D11Texture2D>(sharedHandle);
@@ -95,13 +94,12 @@ internal static class Gpu
             });
         }
         Context.CopyResource(target, shared);
-        Context.Flush(); // la textura de Chromium solo vale durante el aviso: la copia tiene que salir ya
+        Context.Flush(); // Chromium's texture is only valid during the callback, so the copy has to be submitted now
     }
 
-    /// <summary>Le da a un SwapChainPanel de WinUI la cadena de imágenes donde dibujamos la página.</summary>
     public static unsafe void AttachToPanel(Microsoft.UI.Xaml.Controls.SwapChainPanel panel, IDXGISwapChain1? swapChain)
     {
-        // ISwapChainPanelNative (microsoft.ui.xaml.media.dxinterop.h): SetSwapChain es el primer método propio.
+        // ISwapChainPanelNative (microsoft.ui.xaml.media.dxinterop.h): SetSwapChain is its first own method.
         var iid = new Guid("63aad0b8-7c24-40ff-85a8-640d944cc325");
         var unknown = ((WinRT.IWinRTObject)panel).NativeObject.ThisPtr;
         Marshal.ThrowExceptionForHR(Marshal.QueryInterface(unknown, in iid, out var native));
@@ -124,7 +122,7 @@ internal static class Gpu
         WriteLog(BrowserTab.FrameRate);
     }
 
-    /// <summary>Deja una línea en %LOCALAPPDATA%\BeautyBrowser\gpu.log (se actualiza al iniciar, al presentar y al cerrar).</summary>
+    /// <summary>Writes a line to %LOCALAPPDATA%\BeautyBrowser\gpu.log at startup, on present and on shutdown.</summary>
     public static void WriteLog(int frameRate)
     {
         try
@@ -132,8 +130,8 @@ internal static class Gpu
             var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeautyBrowser");
             Directory.CreateDirectory(dir);
             File.WriteAllText(Path.Combine(dir, "gpu.log"),
-                $"{DateTime.Now:s} gpu={(BrowserTab.UseGpu ? "sí" : "no")} placa=\"{AdapterName}\" fps={frameRate} " +
-                $"mostrados={FramesPresented} fallidos={FramesFailed} último_error=\"{LastError}\"" + Environment.NewLine);
+                $"{DateTime.Now:s} gpu={(BrowserTab.UseGpu ? "yes" : "no")} adapter=\"{AdapterName}\" fps={frameRate} " +
+                $"presented={FramesPresented} failed={FramesFailed} last_error=\"{LastError}\"" + Environment.NewLine);
         }
         catch { }
     }

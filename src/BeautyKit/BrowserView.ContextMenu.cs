@@ -8,7 +8,7 @@ using Windows.Storage.Streams;
 
 namespace BeautyKit;
 
-// Menú del clic derecho, con las opciones de Chrome según dónde se hizo clic.
+// The context menu, with Chrome's entries for whatever was clicked.
 public sealed partial class BrowserView
 {
     private void ShowContextMenu(ContextMenuInfo info)
@@ -31,85 +31,78 @@ public sealed partial class BrowserView
             if (items.Count > 0 && items[^1] is not MenuFlyoutSeparator) items.Add(new MenuFlyoutSeparator());
         }
 
-        // --- Ortografía (en campos editables con una palabra mal escrita) ---
         if (info.IsEditable && !string.IsNullOrEmpty(info.MisspelledWord))
         {
             if (info.Suggestions.Count == 0)
-                Add("Sin sugerencias de ortografía", () => { }, enabled: false);
+                Add(L.T("No spelling suggestions", "Sin sugerencias de ortografía"), () => { }, enabled: false);
             foreach (var suggestion in info.Suggestions.Take(5))
                 Add(suggestion, () => tab.ReplaceMisspelling(suggestion));
             Separator();
         }
 
-        // --- Link ---
         if (info.HasLink)
         {
-            Add("Abrir enlace en una pestaña nueva", () => tab.OpenInNewTab(info.LinkUrl));
-            Add("Guardar enlace como…", () => tab.Download(info.LinkUrl));
-            Add("Copiar dirección del enlace", () => CopyText(info.LinkUrl));
+            Add(L.T("Open link in new tab", "Abrir enlace en una pestaña nueva"), () => tab.OpenInNewTab(info.LinkUrl));
+            Add(L.T("Save link as…", "Guardar enlace como…"), () => tab.Download(info.LinkUrl));
+            Add(L.T("Copy link address", "Copiar dirección del enlace"), () => CopyText(info.LinkUrl));
             Separator();
         }
 
-        // --- Imagen ---
         if (info.IsImage)
         {
-            Add("Abrir imagen en una pestaña nueva", () => tab.OpenInNewTab(info.SourceUrl));
-            Add("Guardar imagen como…", () => tab.Download(info.SourceUrl));
-            Add("Copiar imagen", () => CopyImage(info.SourceUrl), enabled: IsWebUrl(info.SourceUrl));
-            Add("Copiar dirección de la imagen", () => CopyText(info.SourceUrl));
+            Add(L.T("Open image in new tab", "Abrir imagen en una pestaña nueva"), () => tab.OpenInNewTab(info.SourceUrl));
+            Add(L.T("Save image as…", "Guardar imagen como…"), () => tab.Download(info.SourceUrl));
+            Add(L.T("Copy image", "Copiar imagen"), () => CopyImage(info.SourceUrl), enabled: IsWebUrl(info.SourceUrl));
+            Add(L.T("Copy image address", "Copiar dirección de la imagen"), () => CopyText(info.SourceUrl));
             Separator();
         }
 
-        // --- Video / audio ---
         if (info.IsVideo || info.IsAudio)
         {
             var kind = info.IsVideo ? "video" : "audio";
-            Add($"Abrir {kind} en una pestaña nueva", () => tab.OpenInNewTab(info.SourceUrl));
-            Add($"Guardar {kind} como…", () => tab.Download(info.SourceUrl));
-            Add($"Copiar dirección del {kind}", () => CopyText(info.SourceUrl));
+            Add(L.T($"Open {kind} in new tab", $"Abrir {kind} en una pestaña nueva"), () => tab.OpenInNewTab(info.SourceUrl));
+            Add(L.T($"Save {kind} as…", $"Guardar {kind} como…"), () => tab.Download(info.SourceUrl));
+            Add(L.T($"Copy {kind} address", $"Copiar dirección del {kind}"), () => CopyText(info.SourceUrl));
             Separator();
         }
 
-        // --- Campo editable ---
         if (info.IsEditable)
         {
-            Add("Deshacer", tab.Undo, info.Can(ContextMenuEditState.CanUndo), "Ctrl+Z");
-            Add("Rehacer", tab.Redo, info.Can(ContextMenuEditState.CanRedo), "Ctrl+Y");
+            Add(L.T("Undo", "Deshacer"), tab.Undo, info.Can(ContextMenuEditState.CanUndo), "Ctrl+Z");
+            Add(L.T("Redo", "Rehacer"), tab.Redo, info.Can(ContextMenuEditState.CanRedo), "Ctrl+Y");
             Separator();
-            Add("Cortar", tab.Cut, info.Can(ContextMenuEditState.CanCut), "Ctrl+X");
-            Add("Copiar", tab.Copy, info.Can(ContextMenuEditState.CanCopy), "Ctrl+C");
-            Add("Pegar", tab.Paste, info.Can(ContextMenuEditState.CanPaste), "Ctrl+V");
-            Add("Eliminar", tab.Delete, info.Can(ContextMenuEditState.CanDelete));
+            Add(L.T("Cut", "Cortar"), tab.Cut, info.Can(ContextMenuEditState.CanCut), "Ctrl+X");
+            Add(L.T("Copy", "Copiar"), tab.Copy, info.Can(ContextMenuEditState.CanCopy), "Ctrl+C");
+            Add(L.T("Paste", "Pegar"), tab.Paste, info.Can(ContextMenuEditState.CanPaste), "Ctrl+V");
+            Add(L.T("Delete", "Eliminar"), tab.Delete, info.Can(ContextMenuEditState.CanDelete));
             Separator();
-            Add("Seleccionar todo", tab.SelectAll, info.Can(ContextMenuEditState.CanSelectAll), "Ctrl+A");
+            Add(L.T("Select all", "Seleccionar todo"), tab.SelectAll, info.Can(ContextMenuEditState.CanSelectAll), "Ctrl+A");
             Separator();
         }
-        // --- Texto seleccionado ---
         else if (info.HasSelection)
         {
-            Add("Copiar", tab.Copy, shortcut: "Ctrl+C");
+            Add(L.T("Copy", "Copiar"), tab.Copy, shortcut: "Ctrl+C");
             var query = info.SelectionText.Trim();
             var preview = query.Length > 24 ? query[..24] + "…" : query;
-            Add($"Buscar \"{preview}\" en Google",
+            Add(L.T($"Search Google for \"{preview}\"", $"Buscar \"{preview}\" en Google"),
                 () => tab.OpenInNewTab("https://www.google.com/search?q=" + Uri.EscapeDataString(query)));
             Separator();
         }
 
-        // --- Página (si no se hizo clic sobre nada en particular) ---
         if (!info.HasLink && !info.IsImage && !info.IsVideo && !info.IsAudio && !info.IsEditable && !info.HasSelection)
         {
-            Add("Atrás", tab.GoBack, tab.CanGoBack);
-            Add("Adelante", tab.GoForward, tab.CanGoForward);
-            Add("Volver a cargar", tab.Reload, shortcut: "Ctrl+R");
+            Add(L.T("Back", "Atrás"), tab.GoBack, tab.CanGoBack);
+            Add(L.T("Forward", "Adelante"), tab.GoForward, tab.CanGoForward);
+            Add(L.T("Reload", "Volver a cargar"), tab.Reload, shortcut: "Ctrl+R");
             Separator();
-            Add("Guardar como…", () => tab.Download(tab.Url));
-            Add("Imprimir…", tab.Print);
+            Add(L.T("Save as…", "Guardar como…"), () => tab.Download(tab.Url));
+            Add(L.T("Print…", "Imprimir…"), tab.Print);
             Separator();
-            Add("Ver código fuente de la página", tab.ViewSource);
+            Add(L.T("View page source", "Ver código fuente de la página"), tab.ViewSource);
         }
 
         Separator();
-        Add("Inspeccionar", () => tab.Inspect(info.X, info.Y));
+        Add(L.T("Inspect", "Inspeccionar"), () => tab.Inspect(info.X, info.Y));
 
         menu.ShowAt(this, new FlyoutShowOptions
         {

@@ -9,7 +9,13 @@ public partial class App : Application
     private static Window? _window;
     private static Mutex? _singleInstance;
 
-    /// <summary>Se pidió reiniciar (ej. para aplicar la aceleración por hardware).</summary>
+    /// <summary>
+    /// The link the app was opened with (as the default browser). The window opens it after restoring the session and
+    /// clears it.
+    /// </summary>
+    public static string? PendingLink { get; set; }
+
+    /// <summary>A restart was requested, for example to apply hardware acceleration.</summary>
     public static bool RestartRequested { get; private set; }
 
     public App()
@@ -20,15 +26,19 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        // Una sola instancia: Chromium no puede abrir el mismo perfil dos veces. Si ya hay un
-        // BeautyBrowser abierto (instalado o de desarrollo), lo traemos al frente y salimos.
+        // Single instance: Chromium cannot open the same profile twice. If a BeautyBrowser is already running,
+        // bring it to the front and exit.
         _singleInstance = new Mutex(initiallyOwned: true, @"Local\BeautyBrowser.SingleInstance", out var firstInstance);
+        var link = ExternalLinks.FromCommandLine();
         if (!firstInstance)
         {
+            // A link from another app: the running window opens it as a new tab.
+            if (link is not null) ExternalLinks.SendToRunning(link);
             BringExistingToFront();
             Exit();
             return;
         }
+        PendingLink = link;
 
         try
         {
@@ -43,9 +53,8 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Reinicia BeautyBrowser: cierra la ventana (se guarda la sesión y se apaga Chromium) y, recién
-    /// después, abre la app de nuevo (ver MainWindow.Shutdown). Con "continuar donde lo dejaste",
-    /// vuelven las mismas pestañas.
+    /// Restarts BeautyBrowser: closes the window (saving the session and shutting Chromium down) and only then starts
+    /// the app again (see MainWindow.Shutdown).
     /// </summary>
     public static void Restart()
     {
@@ -53,7 +62,7 @@ public partial class App : Application
         _window?.Close();
     }
 
-    /// <summary>Suelta la marca de "ya hay uno abierto" (antes de relanzar la app al reiniciar).</summary>
+    /// <summary>Releases the single-instance mark before relaunching on restart.</summary>
     public static void ReleaseSingleInstance()
     {
         _singleInstance?.ReleaseMutex();

@@ -1,5 +1,5 @@
 <Project>
-  <!-- Configuración común a todos los proyectos de BeautyBrowser -->
+  <!-- Shared by every project in the repository. -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
@@ -10,7 +10,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <!-- Requerido por [LibraryImport] (llamadas a Win32). -->
+    <!-- Required by [LibraryImport] (Win32 calls). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 

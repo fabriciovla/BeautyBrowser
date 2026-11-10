@@ -1,19 +1,19 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using BeautyBrowser.Services;
+using BeautyKit;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 
 namespace BeautyBrowser.Controls;
 
-/// <summary>Encabezado de un grupo del historial ("Hoy", "Ayer", "lunes", "3 de noviembre").</summary>
+/// <summary>A history group header ("Today", "Yesterday", "Monday", "November 3").</summary>
 public sealed class HistoryDay(string label)
 {
     public string Label { get; } = label;
 }
 
-/// <summary>Elige la plantilla de cada fila: encabezado de día o visita.</summary>
 public sealed partial class HistoryTemplateSelector : DataTemplateSelector
 {
     public DataTemplate? DayTemplate { get; set; }
@@ -26,25 +26,21 @@ public sealed partial class HistoryTemplateSelector : DataTemplateSelector
         SelectTemplateCore(item);
 }
 
-/// <summary>
-/// Historial dentro de la biblioteca: buscador arriba y visitas agrupadas por día.
-/// Sin título ni ventana propia: es una sección del costado.
-/// </summary>
+/// <summary>History inside the library: a search box on top and visits grouped by day.</summary>
 public sealed partial class HistoryPanel : UserControl
 {
-    private static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("es-AR");
+    private static readonly CultureInfo Culture = CultureInfo.GetCultureInfo(L.T("en-US", "es-AR"));
     private const int MaxRows = 300;
 
     private HistoryService? _history;
     private long _confirmUntil;
 
-    // Filas que se muestran. Se actualizan EN EL LUGAR (ver SyncRows): si se rearmara la lista entera
-    // cada vez que cambia el historial (pasa seguido mientras una página carga), la fila que estás
-    // clickeando se destruye entre apretar y soltar, y el clic se pierde.
+    // Rows are updated in place (see SyncRows). Rebuilding the whole list every time history changes, which happens
+    // often while a page loads, would destroy the row being clicked between press and release and lose the click.
     private readonly ObservableCollection<object> _rows = [];
     private readonly Dictionary<HistoryEntry, (string Title, string? Favicon)> _shown =
         new(ReferenceEqualityComparer.Instance);
-    private int _rangeDays; // 0 = todo, 1 = hoy, 7 / 30 = últimos días
+    private int _rangeDays; // 0 = all, 1 = today, 7 or 30 = last days
 
     public event EventHandler<string>? UrlSelected;
 
@@ -63,7 +59,6 @@ public sealed partial class HistoryPanel : UserControl
         Refresh();
     }
 
-    /// <summary>Lleva el foco al buscador (al abrir la sección).</summary>
     public void FocusSearch()
     {
         SearchBox.Focus(FocusState.Programmatic);
@@ -87,7 +82,7 @@ public sealed partial class HistoryPanel : UserControl
             .Take(MaxRows)
             .ToList();
 
-        // Al buscar se ordena por relevancia: sin encabezados de día (mezclarían el orden).
+        // Search results are sorted by relevance, without day headers that would break the order.
         var rows = new List<object>(results.Count + 8);
         if (query.Length == 0)
         {
@@ -111,12 +106,12 @@ public sealed partial class HistoryPanel : UserControl
         var empty = results.Count == 0;
         EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         Scroller.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        EmptyText.Text = query.Length > 0 ? $"Nada coincide con “{query}”."
-            : _rangeDays > 0 ? "No visitaste nada en ese período."
-            : "Todavía no hay nada en el historial.";
+        EmptyText.Text = query.Length > 0 ? L.T($"Nothing matches “{query}”.", $"Nada coincide con “{query}”.")
+            : _rangeDays > 0 ? L.T("Nothing visited in that period.", "No visitaste nada en ese período.")
+            : L.T("Nothing in your history yet.", "Todavía no hay nada en el historial.");
     }
 
-    /// <summary>Lleva la lista a <paramref name="next"/> tocando solo las filas que cambiaron.</summary>
+    /// <summary>Brings the list to <paramref name="next"/> touching only the rows that changed.</summary>
     private void SyncRows(List<object> next)
     {
         for (var i = 0; i < next.Count; i++)
@@ -124,17 +119,17 @@ public sealed partial class HistoryPanel : UserControl
             var item = next[i];
             if (i < _rows.Count && SameRow(_rows[i], item))
             {
-                if (item is HistoryEntry entry && ContentChanged(entry)) _rows[i] = item; // título o ícono nuevos
+                if (item is HistoryEntry entry && ContentChanged(entry)) _rows[i] = item; // new title or icon
                 continue;
             }
 
             if (i < _rows.Count && i + 1 < next.Count && SameRow(_rows[i], next[i + 1]))
             {
-                _rows.Insert(i, item); // se agregó una fila acá; el resto queda quieto
+                _rows.Insert(i, item); // a row was added here; the rest stays put
             }
             else if (i + 1 < _rows.Count && SameRow(_rows[i + 1], item))
             {
-                _rows.RemoveAt(i); // se fue la fila de acá
+                _rows.RemoveAt(i); // the row here is gone
             }
             else if (i < _rows.Count)
             {
@@ -172,12 +167,12 @@ public sealed partial class HistoryPanel : UserControl
     private static string DayLabel(DateTime day)
     {
         var today = DateTime.Today;
-        if (day == today) return "Hoy";
-        if (day == today.AddDays(-1)) return "Ayer";
+        if (day == today) return L.T("Today", "Hoy");
+        if (day == today.AddDays(-1)) return L.T("Yesterday", "Ayer");
         if (day > today.AddDays(-7)) return Capitalize(day.ToString("dddd", Culture));
         return day.Year == today.Year
-            ? day.ToString("d 'de' MMMM", Culture)
-            : day.ToString("d 'de' MMMM 'de' yyyy", Culture);
+            ? day.ToString(L.T("MMMM d", "d 'de' MMMM"), Culture)
+            : day.ToString(L.T("MMMM d, yyyy", "d 'de' MMMM 'de' yyyy"), Culture);
     }
 
     private static string Capitalize(string text) =>
@@ -195,7 +190,6 @@ public sealed partial class HistoryPanel : UserControl
         if ((sender as FrameworkElement)?.Tag is HistoryEntry entry) _history?.Delete(entry.Url);
     }
 
-    // ===== Filtro: chips propios con el rango de fechas y "borrar todo" =====
 
     private void Filter_Click(object sender, RoutedEventArgs e)
     {
@@ -219,7 +213,7 @@ public sealed partial class HistoryPanel : UserControl
         Refresh();
     }
 
-    /// <summary>El chip elegido es una tarjeta blanca; el botón "Filtro" muestra el rango activo.</summary>
+    /// <summary>The selected chip is a white card; the Filter button shows the active range.</summary>
     private void UpdateRangeChips()
     {
         foreach (var chip in RangeChips.Children.OfType<Button>())
@@ -228,10 +222,10 @@ public sealed partial class HistoryPanel : UserControl
             chip.Background = selected ? Brush("BeautyCardBrush") : Brush("BeautySubtleFillBrush");
             chip.Foreground = Brush(selected ? "BeautyTextBrush" : "BeautyTextSecondaryBrush");
         }
-        FilterLabel.Text = _rangeDays switch { 1 => "Hoy", 7 => "7 días", 30 => "30 días", _ => "Filtro" };
+        FilterLabel.Text = _rangeDays switch { 1 => L.T("Today", "Hoy"), 7 => L.T("7 days", "7 días"), 30 => L.T("30 days", "30 días"), _ => L.T("Filter", "Filtro") };
     }
 
-    /// <summary>Primer toque: avisa en el mismo botón. Segundo toque (dentro de 4 s): borra todo.</summary>
+    /// <summary>The first tap asks for confirmation on the same button; a second tap within 4 s clears everything.</summary>
     private async void ClearAll_Click(object sender, RoutedEventArgs e)
     {
         var now = Environment.TickCount64;
@@ -255,14 +249,14 @@ public sealed partial class HistoryPanel : UserControl
 
     private void SetConfirming(bool confirming)
     {
-        ClearAllText.Text = confirming ? "Tocá otra vez para borrar todo" : "Borrar todo el historial";
+        ClearAllText.Text = confirming ? L.T("Tap again to clear everything", "Tocá otra vez para borrar todo") : L.T("Clear all history", "Borrar todo el historial");
         ClearAllButton.Foreground = Brush(confirming ? "BeautyDangerBrush" : "BeautyTextSecondaryBrush");
     }
 
     private static Microsoft.UI.Xaml.Media.Brush Brush(string key) =>
         (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[key];
 
-    // Al pasar el mouse por una fila, la hora deja lugar al botón de quitar.
+    // Hovering a row swaps the time for the remove button.
     private void Entry_PointerEntered(object sender, PointerRoutedEventArgs e) => SetRowHover(sender, true);
     private void Entry_PointerExited(object sender, PointerRoutedEventArgs e) => SetRowHover(sender, false);
 

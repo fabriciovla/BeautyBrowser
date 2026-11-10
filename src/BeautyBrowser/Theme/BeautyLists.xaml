@@ -3,10 +3,9 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        Recursos "lightweight" para la lista de pestañas de la sidebar.
-        La tarjeta blanca de la pestaña activa NO la pinta el ListViewItem: es un indicador aparte que se
-        desliza de una pestaña a otra (Sidebar.TabIndicator.cs). Por eso el fondo "seleccionado" es transparente.
-        Uso: <ListView.Resources><ResourceDictionary Source="ms-appx:///Theme/BeautyLists.xaml" /></ListView.Resources>
+        Lightweight resources for the sidebar tab list. The active tab's white card is not painted by the
+        ListViewItem: it is a separate indicator that slides between tabs (Sidebar.TabIndicator.cs), so the
+        selected background is transparent.
     -->
     <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#0D000000" />
     <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="#14000000" />
@@ -18,7 +17,7 @@
     <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPressedBrush" Color="Transparent" />
     <SolidColorBrush x:Key="ListViewItemSelectionIndicatorDisabledBrush" Color="Transparent" />
 
-    <!-- La X de cerrar pestaña: hover gris suave (sobre la tarjeta blanca el hover de Windows no se ve). -->
+    <!-- The tab close button: a soft gray hover, since Windows' hover is invisible on the white card. -->
     <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#10000000" />
     <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#1A000000" />
     <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#1F1F24" />

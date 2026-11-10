@@ -14,10 +14,7 @@ using Windows.System;
 
 namespace BeautyBrowser.Controls;
 
-/// <summary>
-/// Ajustes (sección de la biblioteca): al iniciar, buscador, página de inicio, apariencia, descargas,
-/// privacidad, idioma, sistema y restablecer. Controles propios (opciones con ✓, chips e interruptores).
-/// </summary>
+/// <summary>Settings, a library section built from custom controls (options with a check mark, chips and switches).</summary>
 public sealed partial class SettingsPanel : UserControl
 {
     private const int ConfirmMs = 4000;
@@ -34,38 +31,40 @@ public sealed partial class SettingsPanel : UserControl
     public void Attach(BrowserShell shell)
     {
         _shell = shell;
-        VersionText.Text = $"BeautyBrowser · Chromium {BrowserEngine.ChromiumVersion}\nTus datos se guardan solo en esta PC.";
-        _hardwareAtStart = shell.Settings.HardwareAcceleration; // con lo que arrancó Chromium
+        VersionText.Text = $"Beauty Browser · Chromium {BrowserEngine.ChromiumVersion}\n" + L.T("Your data stays on this PC.", "Tus datos se guardan solo en esta PC.");
+        _hardwareAtStart = shell.Settings.HardwareAcceleration; // what Chromium started with
         Build();
+        shell.Settings.SettingsChanged += (_, _) =>
+        {
+            foreach (var refresh in _toggleRefreshers) refresh();
+        };
     }
 
     /// <summary>
-    /// Arma todas las filas con los valores actuales. Se llama una sola vez (y al restablecer):
-    /// después, cada fila se actualiza en el lugar, así no parpadea nada al tocar una opción.
+    /// Builds every row with the current values. Runs once (and on reset); afterwards each row updates in place, so
+    /// nothing flickers when an option is touched.
     /// </summary>
     private void Build()
     {
         if (_shell is null) return;
         var s = Settings;
 
-        // Al iniciar
         OptionRows(StartupRows,
-            [("Continuar donde lo dejaste", "Vuelven tus spaces y pestañas",
+            [(L.T("Continue where you left off", "Continuar donde lo dejaste"), L.T("Your spaces and tabs come back", "Vuelven tus spaces y pestañas"),
                  () => s.Startup == StartupMode.RestoreTabs, () => s.Startup = StartupMode.RestoreTabs),
-             ("Abrir la página de inicio", null,
+             (L.T("Open the home page", "Abrir la página de inicio"), null,
                  () => s.Startup == StartupMode.HomePage, () => s.Startup = StartupMode.HomePage)]);
 
-        // Buscador
         OptionRows(EngineRows, SettingsService.AvailableSearchEngines
             .Select(engine => (engine.Name, (string?)null,
                 (Func<bool>)(() => string.Equals(engine.Name, s.SearchEngine, StringComparison.OrdinalIgnoreCase)),
                 (Action)(() => s.SearchEngine = engine.Name)))
             .ToList());
 
-        // Página de inicio
         HomePageText.Text = s.HomePage;
 
-        // Apariencia: en vivo en todas las pestañas abiertas
+        void FillTheme() => ThemeSwatches.Fill(ThemeRow, s.ThemeKey, key => s.ThemeKey = key);
+        FillTheme();
         Chips(ZoomChips, SettingsService.ZoomOptions
             .Select(zoom => ($"{zoom} %", (Func<bool>)(() => zoom == s.DefaultZoom),
                 (Action)(() => { s.DefaultZoom = zoom; _shell.ApplyDefaultZoom(); })))
@@ -74,31 +73,121 @@ public sealed partial class SettingsPanel : UserControl
             .Select(font => (font.Name, (Func<bool>)(() => font.Size == s.FontSize), (Action)(() => s.FontSize = font.Size)))
             .ToList());
 
-        // Descargas
+        BuildGlass();
+
+        _toggleRefreshers.Clear();
+        _toggleRefreshers.Add(FillTheme); // the ring follows the theme, also when it changes from onboarding
+        ToggleRows(SidebarToggles,
+            [(L.T("Keep the sidebar pinned", "Mantener la barra fija"), L.T("The page shifts over and the sidebar stays in view", "La página se corre y la barra queda siempre a la vista"),
+                 () => s.SidebarDocked, v => s.SidebarDocked = v),
+             (L.T("Tab previews", "Vista previa de pestañas"), L.T("When the mouse rests on a tab", "Al dejar el mouse sobre una pestaña"),
+                 () => s.TabPreviews, v => s.TabPreviews = v),
+             (L.T("Load bar", "Barra de carga"), L.T("The blue line at the top while a page loads", "La línea azul arriba mientras carga una página"),
+                 () => s.ShowLoadBar, v => s.ShowLoadBar = v)]);
+        Chips(IdleChips, SettingsService.SidebarIdleOptions
+            .Select(option => (option.Name, (Func<bool>)(() => option.Seconds == s.SidebarIdleSeconds),
+                (Action)(() => s.SidebarIdleSeconds = option.Seconds)))
+            .ToList());
+
         FolderText.Text = s.DownloadsFolder;
         ToggleRows(DownloadToggles,
-            [("Preguntar dónde guardar cada archivo", null, s.AskWhereToSave, v => s.AskWhereToSave = v)]);
+            [(L.T("Ask where to save each file", "Preguntar dónde guardar cada archivo"), null, () => s.AskWhereToSave, v => s.AskWhereToSave = v)]);
 
-        // Privacidad
         ToggleRows(PrivacyToggles,
-            [("Bloquear ventanas emergentes", "Las que una página abre sola, sin que hagas clic",
-                 s.BlockPopups, v => s.BlockPopups = v),
-             ("Bloquear cookies de terceros", "Evita que otros sitios te sigan entre páginas",
-                 s.BlockThirdPartyCookies, v => s.BlockThirdPartyCookies = v),
-             ("Pedir a los sitios que no te rastreen", "Envía la señal \"No rastrear\"",
-                 s.DoNotTrack, v => s.DoNotTrack = v)]);
+            [(L.T("Block popups", "Bloquear ventanas emergentes"), L.T("The ones a page opens on its own, without a click", "Las que una página abre sola, sin que hagas clic"),
+                 () => s.BlockPopups, v => s.BlockPopups = v),
+             (L.T("Block third-party cookies", "Bloquear cookies de terceros"), L.T("Keeps other sites from following you across pages", "Evita que otros sitios te sigan entre páginas"),
+                 () => s.BlockThirdPartyCookies, v => s.BlockThirdPartyCookies = v),
+             (L.T("Ask sites not to track you", "Pedir a los sitios que no te rastreen"), L.T("Sends the \"Do Not Track\" signal", "Envía la señal \"No rastrear\""),
+                 () => s.DoNotTrack, v => s.DoNotTrack = v)]);
 
-        // Idioma
         OptionRows(LanguageRows, SettingsService.AvailablePageLanguages
             .Select(lang => (lang.Name, (string?)null, (Func<bool>)(() => lang.Languages == s.PageLanguages),
                 (Action)(() => s.PageLanguages = lang.Languages)))
             .ToList());
 
-        // Sistema: la aceleración se aplica al reiniciar; si cambió, aparece "Reiniciar ahora".
+        // Hardware acceleration applies on restart; when it changed, "Restart now" shows up.
         ToggleRows(SystemToggles,
-            [("Aceleración por hardware", "Usa la placa de video para dibujar las páginas",
-                 s.HardwareAcceleration, v => { s.HardwareAcceleration = v; UpdateRestartRow(); })]);
+            [(L.T("Hardware acceleration", "Aceleración por hardware"), L.T("Uses the graphics card to render pages", "Usa la placa de video para dibujar las páginas"),
+                 () => s.HardwareAcceleration, v => { s.HardwareAcceleration = v; UpdateRestartRow(); })]);
         UpdateRestartRow();
+    }
+
+
+    private bool _glassWired;
+
+    /// <summary>Builds the texture card from the saved values. Sliders change the glass live and save on release.</summary>
+    private void BuildGlass()
+    {
+        var s = Settings;
+        TextureName.Text = SettingsService.GlassTextures.First(t => t.Key == s.GlassTexture).Name;
+        GrainSlider.Value = s.GlassGrain;
+        SoftnessSlider.Value = s.GlassSoftness;
+        GrainText.Text = $"{s.GlassGrain} %";
+        SoftnessText.Text = $"{s.GlassSoftness} %";
+
+        // Texture list inside the dropdown, the selected one with a check mark.
+        TextureRows.Children.Clear();
+        foreach (var (key, name) in SettingsService.GlassTextures)
+        {
+            var row = new Button
+            {
+                Style = (Style)Application.Current.Resources["BeautyListRowButton"],
+                MinHeight = 32,
+                Padding = new Thickness(8, 4, 10, 4),
+                Content = new Grid
+                {
+                    ColumnSpacing = 8,
+                    ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(14) }, new ColumnDefinition() },
+                    Children =
+                    {
+                        new FontIcon
+                        {
+                            Glyph = "",
+                            FontSize = 11,
+                            Foreground = Brush("BeautyAccentBrush"),
+                            Visibility = key == s.GlassTexture ? Visibility.Visible : Visibility.Collapsed,
+                        },
+                        Column(new TextBlock
+                        {
+                            Text = name,
+                            FontSize = 13,
+                            FontWeight = key == s.GlassTexture ? FontWeights.SemiBold : FontWeights.Normal,
+                        }, 1),
+                    },
+                },
+            };
+            row.Click += (_, _) =>
+            {
+                TextureFlyout.Hide();
+                Settings.GlassTexture = key; // MainWindow pushes it to the glass; the card rebuilds here
+                BuildGlass();
+            };
+            TextureRows.Children.Add(row);
+        }
+
+        if (_glassWired) return;
+        _glassWired = true;
+        GrainSlider.ValueChanged += (_, value) => { GrainText.Text = $"{value} %"; PreviewGlass(); };
+        SoftnessSlider.ValueChanged += (_, value) => { SoftnessText.Text = $"{value} %"; PreviewGlass(); };
+        GrainSlider.ValueCommitted += (_, value) => Settings.GlassGrain = (int)value;
+        SoftnessSlider.ValueCommitted += (_, value) => Settings.GlassSoftness = (int)value;
+    }
+
+    /// <summary>While dragging, the glass changes live without saving yet.</summary>
+    private void PreviewGlass() =>
+        NoiseLayer.Configure(Settings.GlassTexture, GrainSlider.Value / 100, SoftnessSlider.Value / 100);
+
+    private void ResetGlass_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.ResetGlass();
+        BuildGlass();
+    }
+
+    private static T Column<T>(T element, int column) where T : FrameworkElement
+    {
+        Grid.SetColumn(element, column);
+        return element;
     }
 
     private bool _hardwareAtStart;
@@ -110,9 +199,8 @@ public sealed partial class SettingsPanel : UserControl
 
     private void Restart_Click(object sender, RoutedEventArgs e) => App.Restart();
 
-    // ===== Filas propias (se actualizan en el lugar) =====
 
-    /// <summary>Opciones excluyentes: una fila por opción, la elegida con ✓ y en negrita.</summary>
+    /// <summary>Exclusive options: one row per option, the selected one bold with a check mark.</summary>
     private static void OptionRows(StackPanel host,
         IReadOnlyList<(string Title, string? Hint, Func<bool> IsSelected, Action Choose)> options)
     {
@@ -165,7 +253,7 @@ public sealed partial class SettingsPanel : UserControl
         RefreshGroup();
     }
 
-    /// <summary>Chips de una fila: el elegido es una tarjeta blanca.</summary>
+    /// <summary>Chips in a row; the selected one is a white card.</summary>
     private static void Chips(Grid host, IReadOnlyList<(string Text, Func<bool> IsSelected, Action Choose)> chips)
     {
         host.Children.Clear();
@@ -204,13 +292,18 @@ public sealed partial class SettingsPanel : UserControl
         RefreshGroup();
     }
 
-    /// <summary>Filas con interruptor propio: una pastilla con una bolita que se desliza.</summary>
-    private void ToggleRows(StackPanel host, IReadOnlyList<(string Title, string? Hint, bool On, Action<bool> Set)> toggles)
+    // Every switch can repaint itself from the saved value, so it follows changes made elsewhere (the sidebar pin
+    // button, for instance).
+    private readonly List<Action> _toggleRefreshers = [];
+
+    /// <summary>Rows with a custom switch: a pill with a sliding knob.</summary>
+    private void ToggleRows(StackPanel host, IReadOnlyList<(string Title, string? Hint, Func<bool> Get, Action<bool> Set)> toggles)
     {
         host.Children.Clear();
         for (var i = 0; i < toggles.Count; i++)
         {
-            var (title, hint, on, set) = toggles[i];
+            var (title, hint, get, set) = toggles[i];
+            var on = get();
             if (i > 0) host.Children.Add(new Rectangle { Height = 1, Margin = new Thickness(12, 0, 10, 0), Fill = Brush("BeautyDividerBrush") });
 
             var knob = new Ellipse
@@ -240,6 +333,12 @@ public sealed partial class SettingsPanel : UserControl
                 knob.Translation = new Vector3(state ? 16 : 0, 0, 0);
             }
             Paint();
+            _toggleRefreshers.Add(() =>
+            {
+                if (state == get()) return;
+                state = !state;
+                Paint();
+            });
 
             var row = new Button
             {
@@ -286,7 +385,6 @@ public sealed partial class SettingsPanel : UserControl
         return panel;
     }
 
-    // ===== Página de inicio =====
 
     private void HomePageText_LostFocus(object sender, RoutedEventArgs e) => SaveHomePage();
 
@@ -295,7 +393,7 @@ public sealed partial class SettingsPanel : UserControl
         if (e.Key != VirtualKey.Enter) return;
         e.Handled = true;
         SaveHomePage();
-        Focus(FocusState.Programmatic); // sale del campo, como "listo"
+        Focus(FocusState.Programmatic); // leave the field, as a "done"
     }
 
     private void SaveHomePage()
@@ -308,7 +406,6 @@ public sealed partial class SettingsPanel : UserControl
         if (text != Settings.HomePage) Settings.HomePage = text;
     }
 
-    // ===== Descargas: elegir carpeta =====
 
     private async void ChangeFolder_Click(object sender, RoutedEventArgs e)
     {
@@ -324,40 +421,40 @@ public sealed partial class SettingsPanel : UserControl
         FolderText.Text = folder.Path;
     }
 
-    // ===== Privacidad y restablecer: primer toque avisa, segundo toque hace =====
+    // Clear and reset: the first tap asks, the second one acts.
 
     private long _historyConfirmUntil;
     private long _cookiesConfirmUntil;
     private long _resetConfirmUntil;
 
     private void ClearHistory_Click(object sender, RoutedEventArgs e) =>
-        ConfirmThen(ref _historyConfirmUntil, ClearHistoryHint, "Las páginas que visitaste en esta PC", () =>
+        ConfirmThen(ref _historyConfirmUntil, ClearHistoryHint, L.T("The pages you visited on this PC", "Las páginas que visitaste en esta PC"), () =>
             _shell?.Settings.ClearBrowsingData(clearHistory: true, clearCookies: false, clearCache: false, _shell.History));
 
     private void ClearCookies_Click(object sender, RoutedEventArgs e) =>
-        ConfirmThen(ref _cookiesConfirmUntil, ClearCookiesHint, "Vas a tener que volver a iniciar sesión en los sitios", () =>
+        ConfirmThen(ref _cookiesConfirmUntil, ClearCookiesHint, L.T("You will have to sign in to sites again", "Vas a tener que volver a iniciar sesión en los sitios"), () =>
             _shell?.Settings.ClearBrowsingData(clearHistory: false, clearCookies: true, clearCache: true, _shell.History));
 
     private void Reset_Click(object sender, RoutedEventArgs e) =>
-        ConfirmThen(ref _resetConfirmUntil, ResetHint, "Vuelve todo a como venía. No borra historial ni favoritos.", () =>
+        ConfirmThen(ref _resetConfirmUntil, ResetHint, L.T("Restores the defaults. History and favorites stay.", "Vuelve todo a como venía. No borra historial ni favoritos."), () =>
         {
             Settings.ResetToDefaults();
             Build();
-        }, done: "Listo, volvió todo a como venía.");
+        }, done: L.T("Done, everything is back to the defaults.", "Listo, volvió todo a como venía."));
 
-    private void ConfirmThen(ref long confirmUntil, TextBlock hint, string normalText, Action action, string done = "Listo, se borró.")
+    private void ConfirmThen(ref long confirmUntil, TextBlock hint, string normalText, Action action, string? done = null)
     {
         var now = Environment.TickCount64;
         if (now < confirmUntil)
         {
             confirmUntil = 0;
             action();
-            ShowHint(hint, done, "BeautyAccentBrush", normalText);
+            ShowHint(hint, done ?? L.T("Done, it was cleared.", "Listo, se borró."), "BeautyAccentBrush", normalText);
             return;
         }
 
         confirmUntil = now + ConfirmMs;
-        ShowHint(hint, "Tocá otra vez para confirmar", "BeautyDangerBrush", normalText);
+        ShowHint(hint, L.T("Tap again to confirm", "Tocá otra vez para confirmar"), "BeautyDangerBrush", normalText);
     }
 
     private async void ShowHint(TextBlock hint, string text, string brushKey, string normalText)
@@ -366,7 +463,7 @@ public sealed partial class SettingsPanel : UserControl
         hint.Foreground = Brush(brushKey);
         var shown = text;
         await Task.Delay(ConfirmMs);
-        if (hint.Text != shown) return; // ya cambió por otro toque
+        if (hint.Text != shown) return; // another tap changed it meanwhile
         hint.Text = normalText;
         hint.Foreground = Brush("BeautyTextSecondaryBrush");
     }

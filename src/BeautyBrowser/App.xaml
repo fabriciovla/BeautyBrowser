@@ -7,7 +7,6 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
-                <!-- Beauty Design System: acá van a vivir tus colores, tipografías y estilos propios -->
                 <ResourceDictionary Source="Theme/Beauty.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>

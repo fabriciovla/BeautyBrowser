@@ -9,9 +9,9 @@ using Point = Windows.Foundation.Point;
 namespace BeautyBrowser.Controls;
 
 /// <summary>
-/// La tarjeta blanca de la pestaña activa (<c>TabIndicator</c> en Sidebar.xaml). No la pinta el ListViewItem:
-/// está detrás de la lista y se desliza hasta la pestaña que elegís. Se mueve desde la composición,
-/// pegada al scroll de la lista, así que al scrollear no se atrasa.
+/// The active tab's white card (<c>TabIndicator</c> in Sidebar.xaml). The ListViewItem does not paint it: it sits behind
+/// the list and slides to the selected tab. It moves on the composition thread, bound to the list's scroll, so it never
+/// lags behind while scrolling.
 /// </summary>
 public sealed partial class Sidebar
 {
@@ -19,13 +19,13 @@ public sealed partial class Sidebar
 
     private Compositor? _compositor;
     private Visual? _indicatorVisual;
-    private CompositionPropertySet? _indicatorProps;  // "Y": arriba de la tarjeta, en coordenadas del contenido (sin scroll)
+    private CompositionPropertySet? _indicatorProps;  // "Y": the card's top in content coordinates, without scroll
     private CompositionEasingFunction? _indicatorEase;
     private ScrollViewer? _tabScroll;
 
     private float _indicatorTarget = float.NaN;
     private bool _indicatorShown;
-    private bool _indicatorSnapNext = true;          // la próxima vez se ubica sin animar (al abrir o cambiar de space)
+    private bool _indicatorSnapNext = true;          // place it without animating next time (on open or space change)
 
     private void TabList_Loaded(object sender, RoutedEventArgs e)
     {
@@ -33,7 +33,7 @@ public sealed partial class Sidebar
 
         _tabScroll = FindDescendant<ScrollViewer>(TabList);
 
-        // Lo que se sale del área de la lista (pestaña scrolleada fuera de vista) no se dibuja.
+        // Whatever leaves the list area (a tab scrolled out of view) is not drawn.
         var hostVisual = ElementCompositionPreview.GetElementVisual(TabIndicatorHost);
         var c = _compositor = hostVisual.Compositor;
         hostVisual.Clip = c.CreateInsetClip(0, 0, 0, 0);
@@ -42,7 +42,7 @@ public sealed partial class Sidebar
         _indicatorVisual = ElementCompositionPreview.GetElementVisual(TabIndicator);
         _indicatorVisual.Opacity = 0;
 
-        // Posición = Y propia (animable) + desplazamiento del scroll de la lista.
+        // Position = its own animatable Y + the list's scroll offset.
         _indicatorProps = c.CreatePropertySet();
         _indicatorProps.InsertScalar("Y", 0);
         var translation = c.CreateExpressionAnimation(_tabScroll is not null
@@ -55,12 +55,12 @@ public sealed partial class Sidebar
 
         _indicatorEase = c.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.9f), new Vector2(0.25f, 1f));
 
-        // Cualquier cambio de layout (pestaña nueva, una que se cierra, resize) reubica la tarjeta.
+        // Any layout change (new tab, closed tab, resize) moves the card.
         TabList.LayoutUpdated += (_, _) => PlaceTabIndicator(animate: true);
         PlaceTabIndicator(animate: false);
     }
 
-    /// <summary>Lleva la tarjeta a la pestaña seleccionada (o la esconde si no hay ninguna en la lista).</summary>
+    /// <summary>Moves the card to the selected tab, or hides it when the list has none.</summary>
     private void PlaceTabIndicator(bool animate)
     {
         if (_indicatorVisual is null || _indicatorProps is null || _compositor is null) return;
@@ -71,11 +71,11 @@ public sealed partial class Sidebar
             return;
         }
         if (TabList.ContainerFromItem(item) is not ListViewItem container || container.ActualHeight <= 0)
-            return; // todavía no está en pantalla: lo reintenta el próximo LayoutUpdated
+            return; // not on screen yet: the next LayoutUpdated retries
 
         if (TabIndicator.Height != container.ActualHeight) TabIndicator.Height = container.ActualHeight;
 
-        // Arriba de la pestaña en coordenadas del contenido (se le suma el scroll actual para sacarlo).
+        // The tab's top in content coordinates (the current scroll is added back to remove it).
         var top = container.TransformToVisual(TabIndicatorHost).TransformPoint(new Point(0, 0)).Y;
         var y = (float)(top + (_tabScroll?.VerticalOffset ?? 0));
 

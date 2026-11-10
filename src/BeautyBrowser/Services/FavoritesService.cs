@@ -18,7 +18,7 @@ public sealed class FavoriteSite
     public string Host => Uri.TryCreate(Url, UriKind.Absolute, out var uri) ? uri.Host.Replace("www.", "") : Url;
 }
 
-/// <summary>Sitios fijados en la grilla de la sidebar. Se guardan en favorites.json.</summary>
+/// <summary>Sites pinned to the sidebar grid, stored in favorites.json.</summary>
 public sealed class FavoritesService
 {
     private const string FileName = "favorites.json";
@@ -41,7 +41,17 @@ public sealed class FavoritesService
         return site;
     }
 
-    /// <summary>Cambia un favorito de lugar (arrastrándolo en la sidebar).</summary>
+    public event EventHandler<FavoriteSite>? IconChanged;
+
+    /// <summary>Stores the icon the favorite's tab brought, since icon URLs change over time.</summary>
+    public void UpdateIcon(FavoriteSite site, string? faviconUrl)
+    {
+        if (string.IsNullOrEmpty(faviconUrl) || site.FaviconUrl == faviconUrl || !Items.Contains(site)) return;
+        site.FaviconUrl = faviconUrl;
+        JsonStore.Save(FileName, Items.ToList());
+        IconChanged?.Invoke(this, site);
+    }
+
     public void Move(FavoriteSite site, int newIndex)
     {
         var oldIndex = Items.IndexOf(site);
@@ -55,7 +65,7 @@ public sealed class FavoritesService
         foreach (var site in Items.Where(f => SameSite(f.Url, url)).ToList()) Items.Remove(site);
     }
 
-    /// <summary>Misma página ignorando "www.", la barra final y el fragmento.</summary>
+    /// <summary>Same page, ignoring "www.", the trailing slash and the fragment.</summary>
     public static bool SameSite(string a, string b) => Normalize(a) == Normalize(b);
 
     private static string Normalize(string url) =>

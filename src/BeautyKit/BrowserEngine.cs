@@ -1,17 +1,15 @@
-using CefSharp;
+﻿using CefSharp;
 using Microsoft.UI.Dispatching;
 
 namespace BeautyKit;
 
 /// <summary>
-/// Punto de entrada al motor (Chromium vía CEF). Hay uno solo por proceso:
-/// todas las pestañas comparten el perfil (cookies, caché, sesiones).
+/// Entry point to the engine (Chromium through CEF). There is one per process and every tab shares its profile.
 /// </summary>
 /// <remarks>
-/// Chromium dibuja "offscreen" (sin ventanas propias) y corre en el MISMO hilo que la UI
-/// ("external message pump"): los frames llegan directo al hilo de UI y BrowserView los muestra.
-/// No usamos ventanas hijas porque WinUI 3 se queda con el input de toda su ventana y
-/// las ventanas hijas nunca reciben el mouse.
+/// Chromium renders offscreen and runs on the UI thread (external message pump), so frames arrive straight on the
+/// UI thread. Child windows are not used because WinUI 3 captures input for its whole window and they would never
+/// receive the mouse.
 /// </remarks>
 public sealed class BrowserEngine : IDisposable
 {
@@ -32,18 +30,15 @@ public sealed class BrowserEngine : IDisposable
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "BeautyBrowser", "Profiles", "Default");
 
-    /// <summary>Versión de Chromium que trae el motor.</summary>
     public static string ChromiumVersion => Cef.ChromiumVersion;
 
-    /// <summary>
-    /// Inicia Chromium. Llamar una sola vez, desde el hilo de UI, antes de crear pestañas.
-    /// </summary>
-    /// <param name="hostWindow">HWND de la ventana principal: las pestañas se dibujan dentro de ella.</param>
-    /// <param name="ui">Cola del hilo de UI: Chromium hace su trabajo ahí.</param>
-    /// <param name="hardwareAcceleration">Usar la GPU para dibujar páginas (se decide al iniciar).</param>
-    /// <param name="pageLanguages">Idiomas preferidos para las páginas, ej. "es-419,es,en".</param>
+    /// <summary>Starts Chromium. Call it once, on the UI thread, before creating tabs.</summary>
+    /// <param name="hostWindow">The main window; tabs render inside it.</param>
+    /// <param name="ui">The UI thread's queue, where Chromium does its work.</param>
+    /// <param name="hardwareAcceleration">Render pages on the GPU. Decided at startup.</param>
+    /// <param name="pageLanguages">Preferred page languages, such as "en-US,en".</param>
     public static BrowserEngine Initialize(nint hostWindow, DispatcherQueue ui, string? profileDirectory = null,
-        bool hardwareAcceleration = true, string pageLanguages = "es-419,es,en")
+        bool hardwareAcceleration = true, string? pageLanguages = null)
     {
         profileDirectory ??= DefaultProfileDirectory;
         Directory.CreateDirectory(profileDirectory);
@@ -51,16 +46,21 @@ public sealed class BrowserEngine : IDisposable
         var settings = new EngineSettings
         {
             CachePath = profileDirectory,
-            Locale = "es-419",
-            AcceptLanguageList = pageLanguages,
+            Locale = L.T("en-US", "es-419"),
+            AcceptLanguageList = pageLanguages ?? L.T("en-US,en", "es-419,es,en"),
             PersistSessionCookies = true,
             MultiThreadedMessageLoop = false,
             ExternalMessagePump = true,
             WindowlessRenderingEnabled = true,
-            // Los procesos auxiliares de Chromium son este mismo .exe (ver RunSubprocessIfRequested):
-            // usan el .NET que trae la app, así funciona en PCs sin .NET instalado.
+            // Opaque white background, like Chrome. Offscreen, Chromium otherwise leaves whatever the page does not
+            // paint transparent, which showed up black (chrome://gpu) or as a thin line above YouTube videos.
+            BackgroundColor = 0xFFFFFFFF,
+            // Chromium's helper processes are this same executable (see RunSubprocessIfRequested), so they use the
+            // .NET runtime bundled with the app.
             BrowserSubprocessPath = Environment.ProcessPath!,
         };
+
+        StartPage.Register(settings); // beauty://newtab
 
         if (!hardwareAcceleration)
         {
@@ -68,42 +68,63 @@ public sealed class BrowserEngine : IDisposable
             settings.CefCommandLineArgs.Add("disable-gpu-compositing");
         }
 
-        // Con aceleración por hardware, los frames viajan por la GPU (texturas compartidas) y Chromium dibuja
-        // a la frecuencia del monitor. Sin ella, por la CPU a 60 cuadros por segundo.
+        // With hardware acceleration frames travel as shared GPU textures at the monitor's refresh rate; without it
+        // they go through the CPU at 60 fps.
         BrowserTab.UseGpu = hardwareAcceleration && Gpu.TryInitialize();
         BrowserTab.FrameRate = BrowserTab.UseGpu ? Math.Clamp(DisplayRefreshRate(), 60, 240) : 60;
         Gpu.WriteLog(BrowserTab.FrameRate);
 
-        // Windows despierta los temporizadores cada ~15,6 ms: Chromium pide trabajo cada pocos ms (más a 144 Hz),
-        // y con ese redondeo el scroll se traba. Como Chrome, pedimos precisión de 1 ms mientras está abierto.
+        // Windows wakes timers every ~15.6 ms, while Chromium asks for work every few ms (more at 144 Hz) and scrolling
+        // stutters with that rounding. Like Chrome, request 1 ms timer resolution while running.
         TimeBeginPeriod(1);
 
         var pump = new MessagePump(ui);
         if (!Cef.Initialize(settings, performDependencyCheck: true, browserProcessHandler: pump))
-            throw new InvalidOperationException("No se pudo iniciar Chromium (CEF).");
+            throw new InvalidOperationException("Could not start Chromium (CEF).");
 
         pump.Start();
+        Blocking.ContentBlocker.Initialize(ui); // loads the saved filter lists and updates them
         return new BrowserEngine(hostWindow, ui, pump);
     }
 
     /// <summary>
-    /// Si Chromium lanzó este .exe como proceso auxiliar (llega "--type=renderer", "--type=gpu-process"…),
-    /// lo corre y devuelve el código de salida. Si es el arranque normal del navegador, devuelve -1.
-    /// Llamar al principio de Main, antes de crear cualquier ventana.
+    /// When Chromium launched this executable as a helper process ("--type=renderer", "--type=gpu-process"…), runs it
+    /// and returns its exit code; returns -1 for a normal browser start. Call it first thing in Main.
     /// </summary>
     public static int RunSubprocessIfRequested(string[] args)
     {
-        if (!args.Any(a => a.StartsWith("--type=", StringComparison.Ordinal))) return -1;
+        var type = args.FirstOrDefault(a => a.StartsWith("--type=", StringComparison.Ordinal))?[7..];
+        if (type is null) return -1;
+
+        // Render processes carry our injector (blocker scriptlets, cosmetic filters and the media detector), which has
+        // to act before the site's scripts. This is SelfHost.Main with a render process handler.
+        if (type == "renderer")
+        {
+            try
+            {
+                var folder = Path.GetDirectoryName(typeof(CefSharp.Core.ObjectFactory).Assembly.Location)!;
+                var core = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(
+                    Path.Combine(folder, "CefSharp.BrowserSubprocess.Core.dll"));
+                var executable = core.GetType("CefSharp.BrowserSubprocess.BrowserSubprocessExecutable", throwOnError: true)!;
+                var main = executable.GetMethod("Main", [typeof(IEnumerable<string>), typeof(CefSharp.RenderProcess.IRenderProcessHandler)])!;
+                var instance = main.IsStatic ? null : Activator.CreateInstance(executable);
+                return (int)main.Invoke(instance, [args, new Blocking.PageInjector()])!;
+            }
+            catch (Exception ex)
+            {
+                Blocking.ContentBlocker.Log("Render process without injector: " + ex.Message);
+            }
+        }
 
         return CefSharp.BrowserSubprocess.SelfHost.Main(args);
     }
 
-    /// <summary>Pestaña nueva: sin URL abre la página de inicio que elegiste en la configuración.</summary>
+    /// <summary>A new tab; without a URL it opens the start page chosen in settings.</summary>
     public BrowserTab CreateTab(string? url = null) => new(_hostWindow, _ui, url ?? BrowserTab.DefaultHomePage);
 
     /// <summary>
-    /// Idiomas preferidos para las páginas (encabezado Accept-Language), ej. "es-419,es,en".
-    /// Se aplica en el momento a lo que se cargue de ahora en más. Llamar desde el hilo de UI.
+    /// Preferred page languages (Accept-Language), such as "en-US,en". Applies right away to whatever loads next.
+    /// Call it on the UI thread.
     /// </summary>
     public static bool SetPageLanguages(string languages)
     {
@@ -112,9 +133,8 @@ public sealed class BrowserEngine : IDisposable
     }
 
     /// <summary>
-    /// Tamaño de letra de las páginas, en vivo para todas las pestañas: el predeterminado (texto sin tamaño
-    /// propio) y el mínimo (agranda los textos chicos, que es lo que se nota en la mayoría de los sitios).
-    /// Llamar desde el hilo de UI.
+    /// Page font sizes, live for every tab: the default (text without its own size) and the minimum, which enlarges
+    /// small text and is what most sites notice. Call it on the UI thread.
     /// </summary>
     public static bool SetFontSizes(int defaultSize, int minimumSize)
     {
@@ -128,8 +148,8 @@ public sealed class BrowserEngine : IDisposable
     private DevTools.DevToolsBridge? _devToolsBridge;
 
     /// <summary>
-    /// Crea las DevTools de una pestaña para mostrarlas dentro de la app (acopladas), señalando
-    /// el elemento en (x, y). La interfaz de DevTools es otra pestaña offscreen: se muestra con un BrowserView.
+    /// Creates DevTools for a tab, shown docked inside the app and pointing at the element at (x, y). The frontend is
+    /// another offscreen tab shown with a BrowserView.
     /// </summary>
     public DevTools.DevToolsSession OpenDevTools(BrowserTab tab, int x = 0, int y = 0)
     {
@@ -137,7 +157,7 @@ public sealed class BrowserEngine : IDisposable
         return new DevTools.DevToolsSession(this, tab, _devToolsBridge, _ui, x, y);
     }
 
-    /// <summary>Apaga Chromium. Llamar desde el hilo de UI después de cerrar todas las pestañas.</summary>
+    /// <summary>Shuts Chromium down. Call it on the UI thread after closing every tab.</summary>
     public void Dispose()
     {
         _devToolsBridge?.Dispose();
@@ -148,17 +168,12 @@ public sealed class BrowserEngine : IDisposable
         TimeEndPeriod(1);
     }
 
-    /// <summary>Configuración de Chromium. (No usamos la de CefSharp.OffScreen porque silencia el audio.)</summary>
+    /// <summary>Chromium settings. CefSharp.OffScreen's own settings class is not used because it mutes audio.</summary>
     private sealed class EngineSettings : CefSettingsBase;
 
-    /// <summary>
-    /// Le da tiempo de procesamiento a Chromium desde el hilo de UI: cuando CEF lo pide
-    /// (OnScheduleMessagePumpWork) y, por las dudas, con un timer a ~60 Hz.
-    /// </summary>
-    /// <summary>Frecuencia del monitor principal en Hz (60, 144…).</summary>
     private static int DisplayRefreshRate()
     {
-        // DEVMODEW: dmSize en el byte 68, dmDisplayFrequency en el 184; 220 bytes en total.
+        // DEVMODEW: dmSize at byte 68 and dmDisplayFrequency at byte 184; 220 bytes in total.
         var devMode = new byte[220];
         BitConverter.TryWriteBytes(devMode.AsSpan(68), (ushort)devMode.Length);
         return EnumDisplaySettingsW(null, -1 /* ENUM_CURRENT_SETTINGS */, devMode)
@@ -191,6 +206,8 @@ public sealed class BrowserEngine : IDisposable
             _timer = ui.CreateTimer();
             _timer.Interval = TimeSpan.FromMilliseconds(MaxIntervalMs);
             _timer.Tick += (_, _) => DoWork();
+            // High priority: every page and video frame comes out of this work, and video stutters if it waits
+            // behind the UI.
             _delayTimer = new Timer(_ => _ui.TryEnqueue(DispatcherQueuePriority.High, DoWork));
         }
 
@@ -207,7 +224,7 @@ public sealed class BrowserEngine : IDisposable
             _delayTimer.Dispose();
         }
 
-        // Lo llama CEF desde cualquier hilo (reemplaza el pedido anterior, como en cefclient).
+        // CEF calls this from any thread; each call replaces the previous request, as in cefclient.
         protected override void OnScheduleMessagePumpWork(long delay)
         {
             if (!_running) return;
@@ -220,12 +237,12 @@ public sealed class BrowserEngine : IDisposable
             {
                 _delayTimer.Change((int)delay, Timeout.Infinite);
             }
-            // Si el delay es más largo, el timer lo cubre.
+            // Longer delays are covered by the timer.
         }
 
         private void DoWork()
         {
-            if (!_running || _inWork) return; // DoMessageLoopWork no es reentrante
+            if (!_running || _inWork) return; // DoMessageLoopWork is not reentrant
             _inWork = true;
             try { Cef.DoMessageLoopWork(); }
             finally { _inWork = false; }

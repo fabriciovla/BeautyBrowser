@@ -3,13 +3,10 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        Recursos "lightweight" para superficies propias (la biblioteca): los controles dejan de verse
-        como los de Windows. Botones con hover gris translúcido y campos de texto planos, sin borde
-        ni la rayita de color abajo al enfocarlos (el campo lo dibuja quien lo contiene).
-        Uso: <X.Resources><ResourceDictionary Source="ms-appx:///Theme/BeautySurface.xaml" /></X.Resources>
+        Lightweight resources for the app's own surfaces (the library), so controls stop looking like stock Windows
+        ones: buttons with a translucent gray hover and flat text boxes without a border or focus underline.
     -->
 
-    <!-- Botones -->
     <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#0C000000" />
     <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#16000000" />
     <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent" />
@@ -18,7 +15,6 @@
     <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent" />
     <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent" />
 
-    <!-- Campos de texto -->
     <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
     <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
     <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />

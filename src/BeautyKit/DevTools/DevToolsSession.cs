@@ -10,19 +10,18 @@ using Microsoft.UI.Dispatching;
 namespace BeautyKit.DevTools;
 
 /// <summary>
-/// DevTools de una pestaña, mostradas DENTRO de la app: la interfaz de DevTools es otra
-/// <see cref="BrowserTab"/> (offscreen, como cualquier página) conectada por WebSocket a
-/// <see cref="DevToolsBridge"/>, que reenvía el protocolo (CDP) a la página inspeccionada.
+/// DevTools shown inside the app. The frontend is another offscreen <see cref="BrowserTab"/> connected over WebSocket
+/// to <see cref="DevToolsBridge"/>, which relays the protocol (CDP) to the inspected page.
 /// </summary>
 public sealed class DevToolsSession : IDisposable
 {
-    // Ids propios para no chocar con los de la interfaz de DevTools.
+    // Our own message ids, so they never clash with the frontend's.
     private const int FrontendIdBase = 1_000_000;
     private const int InspectIdBase = 2_000_000;
 
     private readonly DevToolsBridge _bridge;
     private readonly DispatcherQueue _ui;
-    private readonly Dictionary<int, int> _frontendIds = [];  // id enviado al motor → id original de la interfaz
+    private readonly Dictionary<int, int> _frontendIds = [];  // id sent to the engine → the frontend's original id
     private readonly Channel<string> _outgoing = Channel.CreateUnbounded<string>(new() { SingleReader = true });
     private IRegistration? _observer;
     private int _nextFrontendId = FrontendIdBase;
@@ -43,15 +42,13 @@ public sealed class DevToolsSession : IDisposable
         Frontend = engine.CreateTab($"devtools://devtools/bundled/devtools_app.html?ws=127.0.0.1:{bridge.Port}/{Token}");
     }
 
-    /// <summary>La pestaña inspeccionada.</summary>
     public BrowserTab Inspected { get; }
 
-    /// <summary>La interfaz de DevTools (se muestra con un BrowserView como cualquier página).</summary>
     public BrowserTab Frontend { get; }
 
     internal string Token { get; }
 
-    /// <summary>Muestra en el panel Elements el elemento que está en (x, y) de la página.</summary>
+    /// <summary>Reveals the element at (x, y) of the page in the Elements panel.</summary>
     public void InspectAt(int x, int y)
     {
         if (_connected) SendInspect(x, y);
@@ -68,7 +65,7 @@ public sealed class DevToolsSession : IDisposable
         Frontend.Dispose();
     }
 
-    // ===== Conexión (corre en un hilo del pool; todo lo de CEF vuelve al hilo de UI) =====
+    // The connection runs on a pool thread; everything that touches CEF goes back to the UI thread.
 
     internal async Task RunAsync(WebSocket socket, CancellationToken stop)
     {
@@ -108,7 +105,7 @@ public sealed class DevToolsSession : IDisposable
         _connected = true;
         _observer ??= Inspected.DevToolsHost()?.AddDevToolsMessageObserver(new Observer(this));
 
-        // Damos tiempo a que la interfaz cargue el documento antes de señalar el elemento.
+        // Give the frontend time to load the document before highlighting the element.
         if (_pendingInspect is { } point)
         {
             _pendingInspect = null;
@@ -116,7 +113,6 @@ public sealed class DevToolsSession : IDisposable
         }
     }
 
-    // ===== Interfaz de DevTools → página =====
 
     private void FromFrontend(string json)
     {
@@ -131,7 +127,6 @@ public sealed class DevToolsSession : IDisposable
         Inspected.DevToolsHost()?.SendDevToolsMessage(message.ToJsonString());
     }
 
-    // ===== Página → interfaz de DevTools =====
 
     private void FromBackend(string json)
     {
@@ -139,7 +134,7 @@ public sealed class DevToolsSession : IDisposable
 
         if (message["id"]?.GetValue<int>() is not { } id)
         {
-            _outgoing.Writer.TryWrite(json); // evento: va tal cual
+            _outgoing.Writer.TryWrite(json); // an event: forwarded as is
             return;
         }
 
@@ -150,14 +145,14 @@ public sealed class DevToolsSession : IDisposable
         }
         else if (id >= InspectIdBase && message["result"]?["backendNodeId"]?.GetValue<int>() is { } nodeId)
         {
-            // Mismo evento que manda Chromium cuando elegís un elemento con el inspector.
+            // The same event Chromium sends when an element is picked with the inspector.
             _outgoing.Writer.TryWrite(new JsonObject
             {
                 ["method"] = "Overlay.inspectNodeRequested",
                 ["params"] = new JsonObject { ["backendNodeId"] = nodeId },
             }.ToJsonString());
         }
-        // Otras respuestas son de otros clientes del protocolo: no son para esta interfaz.
+        // Other responses belong to other protocol clients.
     }
 
     private void SendInspect(int x, int y)

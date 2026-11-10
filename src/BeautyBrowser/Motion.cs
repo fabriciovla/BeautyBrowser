@@ -4,9 +4,8 @@ using Microsoft.UI.Xaml.Media;
 namespace BeautyBrowser;
 
 /// <summary>
-/// Animaciones simples por frame (CompositionTarget.Rendering). Sirven para cosas que XAML no
-/// anima solo (márgenes, recorridos en curva). Cada animación tiene una clave: empezar otra con la
-/// misma clave cancela la anterior.
+/// Simple per-frame animations (CompositionTarget.Rendering) for what XAML does not animate on its own, such as
+/// margins or curved paths. Starting an animation with the same key cancels the previous one.
 /// </summary>
 internal static class Motion
 {
@@ -51,7 +50,7 @@ internal static class Motion
     public static double EaseInOutCubic(double t) =>
         t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
 
-    /// <summary>Sale un poco de más y vuelve (para el "rebote" de la biblioteca).</summary>
+    /// <summary>Overshoots a little and settles, for the library's bounce.</summary>
     public static double EaseOutBack(double t)
     {
         const double c1 = 1.70158, c3 = c1 + 1;

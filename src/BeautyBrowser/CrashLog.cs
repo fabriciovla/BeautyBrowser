@@ -1,9 +1,6 @@
 namespace BeautyBrowser;
 
-/// <summary>
-/// Guarda los errores no controlados en %LOCALAPPDATA%\BeautyBrowser\crash.log
-/// para poder diagnosticar cierres inesperados.
-/// </summary>
+/// <summary>Writes unhandled exceptions to %LOCALAPPDATA%\BeautyBrowser\crash.log.</summary>
 internal static class CrashLog
 {
     public static string FilePath { get; } = Path.Combine(
@@ -25,7 +22,7 @@ internal static class CrashLog
         }
         catch
         {
-            // Si no se puede escribir el log, no hay nada más que hacer.
+            // Nothing else to do if the log cannot be written.
         }
     }
 }

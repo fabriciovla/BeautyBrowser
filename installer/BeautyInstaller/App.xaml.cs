@@ -8,8 +8,8 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        // Modo prueba (sin ventana): extrae la app en una carpeta cualquiera, sin accesos ni registro.
-        //   BeautyBrowserSetup.exe --test-install C:\ruta\de\prueba
+        // Test mode, without a window: extracts the app to any folder, with no shortcuts or registry entries.
+        //   BeautyBrowserSetup.exe --test-install C:\path\to\folder
         var index = Array.IndexOf(e.Args, "--test-install");
         if (index >= 0 && index + 1 < e.Args.Length)
         {
@@ -26,8 +26,8 @@ public partial class App : Application
             return;
         }
 
-        // Vista previa (sin ventana): dibuja una pantalla a un PNG.
-        //   BeautyBrowserSetup.exe --preview cover|installing|welcome0|welcome1|welcome2 C:\ruta\imagen.png
+        // Preview, without a window: renders a screen to a PNG.
+        //   BeautyBrowserSetup.exe --preview cover|installing C:\path\to\image.png
         index = Array.IndexOf(e.Args, "--preview");
         if (index >= 0 && index + 2 < e.Args.Length)
         {

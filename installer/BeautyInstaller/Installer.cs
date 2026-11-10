@@ -7,37 +7,57 @@ using Microsoft.Win32;
 namespace BeautyInstaller;
 
 /// <summary>
-/// Lo que hace el instalador, paso por paso: cerrar BeautyBrowser si está abierto, extraer la app
-/// (viaja adentro del instalador como payload.zip), crear el acceso en Inicio y registrarla en
-/// Configuración → Aplicaciones. Todo para el usuario actual, sin permisos de administrador.
-/// Tus datos (historial, ajustes, sesión) viven en %LOCALAPPDATA%\BeautyBrowser y no se tocan.
+/// What the installer does, step by step: close BeautyBrowser if it is running, extract the app (it travels inside
+/// the installer as payload.zip), create the Start menu shortcut and register it in Settings → Apps (and as a browser,
+/// so it can be made the default). Everything is per user, without administrator rights. User data
+/// (%LOCALAPPDATA%\BeautyBrowser) is never touched.
 /// </summary>
 public static class Installer
 {
-    public const string AppName = "BeautyBrowser";
+    public const string AppName = "BeautyBrowser";        // folders, files and registry keys (do not change)
+    public const string DisplayName = "Beauty Browser";  // the display name
     public const string AppExe = "BeautyBrowser.exe";
     public const string Version = "0.1.1";
     private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\BeautyBrowser";
+
+    // Registered as a browser, the way Chrome does for a per-user install.
+    private const string ProgId = "BeautyBrowserHTML";
+    private const string ClientKey = @"Software\Clients\StartMenuInternet\BeautyBrowser";
+    private const string RegisteredApps = @"Software\RegisteredApplications";
+    private static readonly string[] FileTypes = [".htm", ".html", ".shtml", ".xht", ".xhtml"];
+    private static readonly string[] Protocols = ["http", "https"];
+
+    /// <summary>Where the app keeps user data (history, settings, favorites).</summary>
+    public static string DataDir { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
 
     public static string InstallDir { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", AppName);
 
     private static string Exe => Path.Combine(InstallDir, AppExe);
 
+    // Windows shows the shortcut's file name: "Beauty Browser".
     private static string StartMenuShortcut { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.Programs), $"{AppName}.lnk");
+        Environment.GetFolderPath(Environment.SpecialFolder.Programs), $"{DisplayName}.lnk");
 
     private static string DesktopShortcut { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{DisplayName}.lnk");
+
+    // Shortcuts from older versions ("BeautyBrowser.lnk"), replaced by the ones above.
+    private static string OldStartMenuShortcut { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.Programs), $"{AppName}.lnk");
+
+    private static string OldDesktopShortcut { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppName}.lnk");
 
     public static bool HasPayload => Assembly.GetExecutingAssembly().GetManifestResourceInfo("payload.zip") is not null;
 
-    /// <summary>Ya estaba instalado: esta vez es una actualización y se saltea la bienvenida.</summary>
+    /// <summary>Already installed: this run is an update and skips the welcome.</summary>
     public static bool IsUpdate => File.Exists(Exe);
 
-    public static bool HasDesktopShortcut => File.Exists(DesktopShortcut);
+    public static bool HasDesktopShortcut => File.Exists(DesktopShortcut) || File.Exists(OldDesktopShortcut);
 
-    /// <summary>Lo que ocupa la app ya instalada, ej. "596 MB".</summary>
+    /// <summary>Size of the installed app, such as "596 MB".</summary>
     public static string InstalledSize
     {
         get
@@ -49,7 +69,7 @@ public static class Installer
         }
     }
 
-    /// <summary>Cierra BeautyBrowser con normalidad (así guarda la sesión) y espera a que termine.</summary>
+    /// <summary>Closes BeautyBrowser normally (so it saves its session) and waits for it to exit.</summary>
     public static async Task CloseRunningAsync()
     {
         var running = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(AppExe))
@@ -67,7 +87,7 @@ public static class Installer
 
     private static void CloseMainWindow(Process process)
     {
-        // WinUI 3: buscamos la ventana real (Process.MainWindowHandle puede apuntar a una ventana auxiliar).
+        // WinUI 3: look for the real window; Process.MainWindowHandle may point at a helper window.
         var hWnd = nint.Zero;
         while ((hWnd = FindWindowEx(0, hWnd, "WinUIDesktopWin32WindowClass", null)) != 0)
         {
@@ -86,11 +106,11 @@ public static class Installer
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool PostMessage(nint hWnd, uint msg, nint wParam, nint lParam);
 
-    /// <summary>Extrae la app en <paramref name="targetDir"/> informando el avance (0 a 1).</summary>
+    /// <summary>Extracts the app into <paramref name="targetDir"/>, reporting progress from 0 to 1.</summary>
     public static async Task ExtractAsync(string targetDir, IProgress<double> progress, CancellationToken cancel = default)
     {
         await using var payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip")
-                                  ?? throw new InvalidOperationException("El instalador no trae la app adentro.");
+                                  ?? throw new InvalidOperationException("The installer does not carry the app.");
         using var zip = new ZipArchive(payload, ZipArchiveMode.Read);
 
         var total = Math.Max(1, zip.Entries.Sum(e => e.Length));
@@ -103,7 +123,7 @@ public static class Installer
         {
             cancel.ThrowIfCancellationRequested();
             var destination = Path.GetFullPath(Path.Combine(targetDir, entry.FullName));
-            if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue; // nada fuera de la carpeta
+            if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue; // nothing outside the folder
 
             if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\'))
             {
@@ -125,7 +145,7 @@ public static class Installer
         progress.Report(1);
     }
 
-    /// <summary>Un archivo de una app recién cerrada puede quedar trabado un momento: reintenta.</summary>
+    /// <summary>A file from an app that just closed can stay locked for a moment, so this retries.</summary>
     private static async Task<FileStream> OpenForWriteAsync(string path)
     {
         for (var attempt = 0; ; attempt++)
@@ -141,15 +161,20 @@ public static class Installer
         }
     }
 
-    public static void CreateStartMenuShortcut() => CreateShortcut(StartMenuShortcut);
+    public static void CreateStartMenuShortcut()
+    {
+        if (File.Exists(OldStartMenuShortcut)) File.Delete(OldStartMenuShortcut);
+        CreateShortcut(StartMenuShortcut);
+    }
 
     public static void SetDesktopShortcut(bool on)
     {
+        if (File.Exists(OldDesktopShortcut)) File.Delete(OldDesktopShortcut);
         if (on) CreateShortcut(DesktopShortcut);
         else if (File.Exists(DesktopShortcut)) File.Delete(DesktopShortcut);
     }
 
-    /// <summary>Desinstalador y entrada en Configuración → Aplicaciones.</summary>
+    /// <summary>Uninstaller and the Settings → Apps entry.</summary>
     public static void Register()
     {
         var uninstaller = Path.Combine(InstallDir, "uninstall.cmd");
@@ -157,9 +182,9 @@ public static class Installer
 
         var sizeKb = new DirectoryInfo(InstallDir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) / 1024;
         using var key = Registry.CurrentUser.CreateSubKey(UninstallKey);
-        key.SetValue("DisplayName", AppName);
+        key.SetValue("DisplayName", DisplayName);
         key.SetValue("DisplayVersion", Version);
-        key.SetValue("Publisher", AppName);
+        key.SetValue("Publisher", DisplayName);
         key.SetValue("DisplayIcon", Exe + ",0");
         key.SetValue("InstallLocation", InstallDir);
         key.SetValue("UninstallString", $"cmd.exe /c \"\"{uninstaller}\"\"");
@@ -168,12 +193,92 @@ public static class Installer
         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
     }
 
+    // ---------------------------------------------------------------- navegador predeterminado
+
+    /// <summary>
+    /// Registers BeautyBrowser as a browser so it shows in Settings → Default apps and in "Open with". Windows does not
+    /// let an app make itself the default; the user chooses (see <see cref="OpenDefaultAppsSettings"/>). Links arrive as
+    /// <c>--beauty-open=URL</c> (see ExternalLinks in the app).
+    /// </summary>
+    public static void RegisterBrowser()
+    {
+        var icon = Exe + ",0";
+        var openLink = $"\"{Exe}\" \"--beauty-open=%1\"";
+
+        using (var progId = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + ProgId))
+        {
+            progId.SetValue("", L.T("Beauty Browser Document", "Documento de Beauty Browser"));
+            progId.SetValue("FriendlyTypeName", L.T("Beauty Browser Document", "Documento de Beauty Browser"));
+            using (var application = progId.CreateSubKey("Application"))
+            {
+                application.SetValue("ApplicationName", DisplayName);
+                application.SetValue("ApplicationIcon", icon);
+                application.SetValue("ApplicationCompany", DisplayName);
+                application.SetValue("ApplicationDescription", L.T("Web browser built on Chromium", "Navegador web con Chromium"));
+            }
+            using (var defaultIcon = progId.CreateSubKey("DefaultIcon")) defaultIcon.SetValue("", icon);
+            using (var command = progId.CreateSubKey(@"shell\open\command")) command.SetValue("", openLink);
+        }
+
+        using (var client = Registry.CurrentUser.CreateSubKey(ClientKey))
+        {
+            client.SetValue("", DisplayName);
+            using (var capabilities = client.CreateSubKey("Capabilities"))
+            {
+                capabilities.SetValue("ApplicationName", DisplayName);
+                capabilities.SetValue("ApplicationIcon", icon);
+                capabilities.SetValue("ApplicationDescription", L.T("Web browser built on Chromium, designed your way.", "Navegador web con Chromium, con tu diseño."));
+                using (var files = capabilities.CreateSubKey("FileAssociations"))
+                    foreach (var type in FileTypes) files.SetValue(type, ProgId);
+                using (var urls = capabilities.CreateSubKey("URLAssociations"))
+                    foreach (var protocol in Protocols) urls.SetValue(protocol, ProgId);
+                using (var startMenu = capabilities.CreateSubKey("StartMenu")) startMenu.SetValue("StartMenuInternet", AppName);
+            }
+            using (var defaultIcon = client.CreateSubKey("DefaultIcon")) defaultIcon.SetValue("", icon);
+            using (var command = client.CreateSubKey(@"shell\open\command")) command.SetValue("", $"\"{Exe}\"");
+        }
+
+        using (var registered = Registry.CurrentUser.CreateSubKey(RegisteredApps))
+            registered.SetValue(AppName, ClientKey + @"\Capabilities");
+
+        // "Open with" for standalone .html files.
+        foreach (var type in FileTypes)
+        {
+            using var openWith = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{type}\OpenWithProgids");
+            openWith.SetValue(ProgId, Array.Empty<byte>(), RegistryValueKind.None);
+        }
+
+        SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, 0, 0);
+    }
+
+    /// <summary>Whether it is already the default browser (the user's choice for https links).</summary>
+    public static bool IsDefaultBrowser
+    {
+        get
+        {
+            foreach (var choice in new[] { "UserChoiceLatest", "UserChoice" })
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(
+                    $@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\{choice}");
+                if (key?.GetValue("ProgId") is string progId) return progId == ProgId;
+            }
+            return false;
+        }
+    }
+
+    /// <summary>Opens Settings → Default apps right at BeautyBrowser's page.</summary>
+    public static void OpenDefaultAppsSettings() =>
+        Process.Start(new ProcessStartInfo($"ms-settings:defaultapps?registeredAppUser={AppName}") { UseShellExecute = true });
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int eventId, uint flags, nint item1, nint item2);
+
     public static void Launch() =>
         Process.Start(new ProcessStartInfo(Exe) { UseShellExecute = true, WorkingDirectory = InstallDir });
 
     /// <summary>
-    /// Desinstalador: cierra la app, borra accesos y registro, y borra la carpeta desde un proceso aparte
-    /// (el script vive adentro). Tus datos en %LOCALAPPDATA%\BeautyBrowser se conservan.
+    /// The uninstaller closes the app, removes shortcuts and registry entries, and deletes the folder from a separate
+    /// process (the script lives inside it). User data in %LOCALAPPDATA%\BeautyBrowser is kept.
     /// </summary>
     private static string UninstallScript() => $"""
         @echo off
@@ -181,14 +286,20 @@ public static class Installer
         taskkill /im {AppExe} /f >nul 2>&1
         del "{StartMenuShortcut}" >nul 2>&1
         del "{DesktopShortcut}" >nul 2>&1
+        del "{OldStartMenuShortcut}" >nul 2>&1
+        del "{OldDesktopShortcut}" >nul 2>&1
         reg delete "HKCU\{UninstallKey}" /f >nul 2>&1
+        reg delete "HKCU\{ClientKey}" /f >nul 2>&1
+        reg delete "HKCU\Software\Classes\{ProgId}" /f >nul 2>&1
+        reg delete "HKCU\{RegisteredApps}" /v {AppName} /f >nul 2>&1
+        {string.Join("\r\n", FileTypes.Select(t => $"reg delete \"HKCU\\Software\\Classes\\{t}\\OpenWithProgids\" /v {ProgId} /f >nul 2>&1"))}
         start "" /min cmd /c timeout /t 2 /nobreak ^>nul ^& rmdir /s /q "{InstallDir}"
         """;
 
     private static void CreateShortcut(string path)
     {
-        // WScript.Shell es la forma más simple de escribir un .lnk sin declarar COM propio.
-        var shellType = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("WScript.Shell no disponible");
+        // WScript.Shell is the simplest way to write a .lnk without declaring our own COM interfaces.
+        var shellType = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("WScript.Shell is not available");
         var shell = Activator.CreateInstance(shellType)!;
         try
         {
@@ -197,7 +308,7 @@ public static class Installer
             void Set(string name, object value) => linkType.InvokeMember(name, BindingFlags.SetProperty, null, link, [value]);
             Set("TargetPath", Exe);
             Set("WorkingDirectory", InstallDir);
-            Set("Description", "Navegador web");
+            Set("Description", L.T("Web browser", "Navegador web"));
             Set("IconLocation", Exe + ",0");
             linkType.InvokeMember("Save", BindingFlags.InvokeMethod, null, link, null);
         }

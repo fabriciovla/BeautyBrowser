@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using BeautyBrowser.Services;
 using BeautyKit;
@@ -8,8 +8,8 @@ using Microsoft.UI.Dispatching;
 namespace BeautyBrowser.Shell;
 
 /// <summary>
-/// El "cerebro" del navegador: spaces, pestañas, favoritos, historial y descargas.
-/// La UI (ventana, sidebar, buscador) solo lee este estado y llama a sus métodos.
+/// The browser's core: spaces, tabs, favorites, history and downloads. The UI (window, sidebar, palette) only reads
+/// this state and calls its methods.
 /// </summary>
 public sealed class BrowserShell
 {
@@ -22,10 +22,23 @@ public sealed class BrowserShell
         History = new HistoryService(ui, Database);
         Settings = new SettingsService(Database);
 
+        // The start page's most visited sites, always up to date.
+        StartPage.Sites = History.TopSites(8);
+        try
+        {
+            var logo = Path.Combine(AppContext.BaseDirectory, "BeautyBrowser.png");
+            if (File.Exists(logo)) StartPage.LogoDataUri = "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(logo));
+        }
+        catch
+        {
+            // without a logo the start page shows its sphere
+        }
+        History.HistoryChanged += (_, _) => StartPage.Sites = History.TopSites(8);
+
         CurrentSpace = new Space("Space");
         Spaces.Add(CurrentSpace);
 
-        // Sesión: cualquier cambio de pestañas/spaces se guarda (con un respiro, no en cada letra).
+        // Any tab or space change saves the session, debounced.
         _sessionTimer = ui.CreateTimer();
         _sessionTimer.Interval = TimeSpan.FromSeconds(1.5);
         _sessionTimer.IsRepeating = false;
@@ -51,30 +64,50 @@ public sealed class BrowserShell
     public FavoritesService Favorites { get; } = new();
     public DownloadsService Downloads { get; } = new();
 
-    /// <summary>Cambió la pestaña visible (por selección, cierre o cambio de space).</summary>
+    /// <summary>The visible tab changed (selection, close or space switch).</summary>
     public event EventHandler? CurrentTabChanged;
 
-    /// <summary>Cambió el space actual (la sidebar muestra otra lista de pestañas).</summary>
     public event EventHandler? CurrentSpaceChanged;
 
-    /// <summary>La pestaña visible entró o salió de pantalla completa.</summary>
     public event EventHandler<bool>? FullscreenChanged;
 
-    /// <summary>Empezó una descarga (para la animación hacia la biblioteca).</summary>
+    /// <summary>A download started, for the animation toward the library.</summary>
     public event EventHandler<DownloadEntry>? DownloadStarted;
 
-    /// <summary>Se abrieron o cerraron las DevTools de alguna pestaña.</summary>
     public event EventHandler? DevToolsChanged;
 
-    // ===== DevTools (acopladas dentro de la ventana) =====
+
+    /// <summary>The tab shown on the media card: the one playing, or the last that played.</summary>
+    public BrowserTab? NowPlaying { get; private set; }
+
+    public event EventHandler? NowPlayingChanged;
+
+    private void RefreshNowPlaying()
+    {
+        var best = Spaces.SelectMany(s => s.Tabs).Concat(_favoriteTabs.Values)
+            .Where(t => t.Media is not null)
+            .OrderByDescending(t => t.Media!.IsPlaying)
+            .ThenByDescending(t => t.MediaStartedAt)
+            .FirstOrDefault();
+        if (best == NowPlaying) return;
+        NowPlaying = best;
+        NowPlayingChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Shows the tab (from the list or a favorite) where the media is playing.</summary>
+    public void ShowTab(BrowserTab tab)
+    {
+        if (Spaces.Any(s => s.Tabs.Contains(tab))) SelectTab(tab);
+        else if (IsFavoriteTab(tab)) Show(tab);
+    }
+
 
     private readonly Dictionary<BrowserTab, DevToolsSession> _devTools = [];
 
-    /// <summary>DevTools de la pestaña visible, si están abiertas.</summary>
     public DevToolsSession? CurrentDevTools =>
         CurrentTab is { } tab && _devTools.TryGetValue(tab, out var session) ? session : null;
 
-    /// <summary>Abre las DevTools de la pestaña (o, si ya están abiertas, señala el elemento en x, y).</summary>
+    /// <summary>Opens DevTools for the tab, or reveals the element at (x, y) when they are already open.</summary>
     public void OpenDevTools(BrowserTab tab, int x = 0, int y = 0)
     {
         if (_devTools.TryGetValue(tab, out var existing))
@@ -84,7 +117,7 @@ public sealed class BrowserShell
         }
 
         var session = _engine.OpenDevTools(tab, x, y);
-        session.Frontend.NewTabRequested += (_, url) => NewTab(url); // links dentro de DevTools
+        session.Frontend.NewTabRequested += (_, url) => NewTab(url); // links inside DevTools
         _devTools[tab] = session;
         DevToolsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -103,18 +136,20 @@ public sealed class BrowserShell
         else OpenDevTools(tab);
     }
 
-    // ===== Pestañas =====
 
     public BrowserTab NewTab(string? url = null, bool activate = true)
     {
         var tab = _engine.CreateTab(url);
         Wire(tab);
 
-        // Las pestañas nuevas van arriba de la lista, como en Arc.
+        // New tabs go to the top of the list, as in Arc.
         CurrentSpace.Tabs.Insert(0, tab);
         if (activate || CurrentSpace.ActiveTab is null) SelectTab(tab);
         return tab;
     }
+
+    /// <summary>The start page (beauty://newtab). Opens when no tab is left, instead of loading a search engine.</summary>
+    public BrowserTab OpenStartPage() => NewTab(StartPage.Url);
 
     public void SelectTab(BrowserTab tab)
     {
@@ -134,7 +169,7 @@ public sealed class BrowserShell
         CurrentTabChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>La pestaña siguiente (+1) o anterior (-1) del space actual, dando la vuelta (Ctrl+Tab).</summary>
+    /// <summary>The next (+1) or previous (-1) tab of the current space, wrapping around (Ctrl+Tab).</summary>
     public void SelectRelativeTab(int delta)
     {
         var tabs = CurrentSpace.Tabs;
@@ -143,12 +178,47 @@ public sealed class BrowserShell
         SelectTab(tabs[((index + delta) % tabs.Count + tabs.Count) % tabs.Count]);
     }
 
-    /// <summary>Ctrl+1…8: la pestaña N del space actual. Ctrl+9: la última, como en Chrome.</summary>
+    /// <summary>Ctrl+1…8: tab N of the current space. Ctrl+9: the last one, as in Chrome.</summary>
     public void SelectTabNumber(int number)
     {
         var tabs = CurrentSpace.Tabs;
         if (tabs.Count == 0) return;
         SelectTab(number >= 9 ? tabs[^1] : tabs[Math.Min(number, tabs.Count) - 1]);
+    }
+
+
+    private const int MaxClosedTabs = 25;
+    private readonly List<(string Url, Space Space)> _closedTabs = [];
+
+    private void RememberClosed(string url, Space space)
+    {
+        if (string.IsNullOrEmpty(url)) return;
+        _closedTabs.Add((url, space));
+        if (_closedTabs.Count > MaxClosedTabs) _closedTabs.RemoveAt(0);
+    }
+
+    /// <summary>Reopens the last closed tab in its space, if the space still exists (Ctrl+Shift+T).</summary>
+    public void ReopenClosedTab()
+    {
+        if (_closedTabs.Count == 0) return;
+        var (url, space) = _closedTabs[^1];
+        _closedTabs.RemoveAt(_closedTabs.Count - 1);
+
+        if (Spaces.Contains(space) && space != CurrentSpace)
+        {
+            CurrentSpace = space;
+            CurrentSpaceChanged?.Invoke(this, EventArgs.Empty);
+        }
+        // When the only thing left is the start page (the last tab was closed), that same tab is reused.
+        if (CurrentTab is { } current && StartPage.Is(current.Url) && CurrentSpace.Tabs.Contains(current))
+        {
+            current.Navigate(url);
+            CurrentTabChanged?.Invoke(this, EventArgs.Empty);
+        }
+        else
+        {
+            NewTab(url);
+        }
     }
 
     public void CloseTab(BrowserTab tab)
@@ -164,12 +234,13 @@ public sealed class BrowserShell
 
         var index = space.Tabs.IndexOf(tab);
         var wasActive = space.ActiveTab == tab;
+        if (!StartPage.Is(tab.Url)) RememberClosed(tab.Url, space);
         space.Tabs.RemoveAt(index);
         if (wasActive) space.ActiveTab = null;
 
         if (space.Tabs.Count == 0)
         {
-            if (space == CurrentSpace) NewTab();
+            if (space == CurrentSpace) OpenStartPage();
         }
         else if (wasActive)
         {
@@ -181,31 +252,34 @@ public sealed class BrowserShell
         if (wasActive && space == CurrentSpace) CurrentTabChanged?.Invoke(this, EventArgs.Empty);
         CloseDevTools(tab);
         tab.Dispose();
+        RefreshNowPlaying();
     }
 
     public void DuplicateTab(BrowserTab tab) => NewTab(tab.Url);
 
-    /// <summary>"Limpiar": cierra todas las pestañas del space salvo la que estás viendo.</summary>
+    /// <summary>"Clear": closes every tab in the space except the one in view.</summary>
     public void ClearSpace()
     {
         foreach (var tab in CurrentSpace.Tabs.Where(t => t != CurrentTab).ToList())
             CloseTab(tab);
     }
 
-    /// <summary>Navega en la pestaña actual, o abre una nueva.</summary>
+    /// <summary>Navigates the current tab, or opens a new one.</summary>
     public void Open(string input, bool inNewTab)
     {
         if (inNewTab || CurrentTab is null) NewTab(BrowserTab.InputToUrl(input));
         else CurrentTab.Navigate(input);
     }
 
-    // ===== Spaces =====
 
-    public void AddSpace()
+    public Space AddSpace(string? name = null, string? icon = null)
     {
-        var space = new Space($"Space {Spaces.Count + 1}");
+        name = name?.Trim();
+        var space = new Space(string.IsNullOrEmpty(name) ? $"Space {Spaces.Count + 1}" : name,
+            icon ?? SpaceIcons.FirstUnused(Spaces));
         Spaces.Add(space);
         SwitchSpace(space);
+        return space;
     }
 
     public void SwitchSpace(Space space)
@@ -216,12 +290,20 @@ public sealed class BrowserShell
         CurrentSpace = space;
         CurrentSpaceChanged?.Invoke(this, EventArgs.Empty);
 
-        if (space.Tabs.Count == 0) NewTab();
+        if (space.Tabs.Count == 0) OpenStartPage();
         else CurrentTabChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Cambió el nombre de algún space (la lista de spaces avisa sola altas y bajas).</summary>
+    /// <summary>A space's name or icon changed; the space list raises additions and removals itself.</summary>
     public event EventHandler? SpaceRenamed;
+
+    public void SetSpaceIcon(Space space, string icon)
+    {
+        if (!SpaceIcons.IsValid(icon) || icon == space.Icon) return;
+        space.Icon = icon;
+        SpaceRenamed?.Invoke(this, EventArgs.Empty);
+        if (space == CurrentSpace) CurrentSpaceChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     public void RenameSpace(Space space, string name)
     {
@@ -232,7 +314,7 @@ public sealed class BrowserShell
         if (space == CurrentSpace) CurrentSpaceChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Borra un space y cierra sus pestañas. Siempre queda al menos uno.</summary>
+    /// <summary>Deletes a space and closes its tabs. At least one space always remains.</summary>
     public void RemoveSpace(Space space)
     {
         if (Spaces.Count <= 1 || !Spaces.Contains(space)) return;
@@ -246,26 +328,62 @@ public sealed class BrowserShell
         space.Tabs.Clear();
         space.ActiveTab = null;
         Spaces.Remove(space);
+        RefreshNowPlaying();
     }
 
-    /// <summary>El zoom predeterminado cambió: lo aplicamos a todas las pestañas abiertas.</summary>
+    /// <summary>The default zoom changed: apply it to every open tab.</summary>
     public void ApplyDefaultZoom()
     {
         foreach (var tab in Spaces.SelectMany(s => s.Tabs).Concat(_favoriteTabs.Values)) tab.ApplyDefaultZoom();
     }
 
-    // ===== Favoritos =====
-
-    // Como en Arc, cada favorito tiene su propia pestaña: vive en el cuadradito, no en la lista de
-    // pestañas. Se crea la primera vez que lo tocás y después queda abierta donde la dejaste.
+    // As in Arc, every favorite has its own tab living in the tile, not in the tab list. It is created the first time
+    // the favorite is opened and then stays where it was left.
     private readonly Dictionary<FavoriteSite, BrowserTab> _favoriteTabs = [];
 
-    /// <summary>La pestaña del favorito, si ya se abrió.</summary>
+
+    /// <summary>A link asks to open in Peek: (the tab it came from, the address).</summary>
+    public event EventHandler<(BrowserTab From, string Url)>? PeekRequested;
+
+    /// <summary>The Peek tab. It belongs to no space until it is expanded.</summary>
+    public BrowserTab CreatePeekTab(string url)
+    {
+        var tab = _engine.CreateTab(url);
+        Wire(tab);
+        return tab;
+    }
+
+    /// <summary>"Open as tab": the Peek tab moves to the space's list as it is.</summary>
+    public void AdoptTab(BrowserTab tab)
+    {
+        if (Spaces.Any(s => s.Tabs.Contains(tab))) return;
+        CurrentSpace.Tabs.Insert(0, tab);
+        SelectTab(tab);
+    }
+
+    public void DisposePeekTab(BrowserTab tab)
+    {
+        if (Spaces.Any(s => s.Tabs.Contains(tab))) return; // already a regular tab
+        CloseDevTools(tab);
+        tab.Dispose();
+    }
+
+    /// <summary>Shows any tab, from a space's list or a favorite.</summary>
+    public void ActivateTab(BrowserTab tab)
+    {
+        if (IsFavoriteTab(tab)) Show(tab);
+        else SelectTab(tab);
+    }
+
+    /// <summary>The open favorite tabs, in grid order.</summary>
+    public IEnumerable<BrowserTab> OpenFavoriteTabs() =>
+        Favorites.Items.Select(FavoriteTabOf).OfType<BrowserTab>();
+
     public BrowserTab? FavoriteTabOf(FavoriteSite site) => _favoriteTabs.GetValueOrDefault(site);
 
     public bool IsFavoriteTab(BrowserTab tab) => _favoriteTabs.ContainsValue(tab);
 
-    /// <summary>Muestra el favorito en su propia pestaña (sin agregar nada a la lista).</summary>
+    /// <summary>Shows the favorite in its own tab without adding anything to the list.</summary>
     public void OpenFavorite(FavoriteSite site)
     {
         if (!_favoriteTabs.TryGetValue(site, out var tab))
@@ -277,17 +395,25 @@ public sealed class BrowserShell
         Show(tab);
     }
 
-    /// <summary>"Agregar a favoritos": la pestaña pasa de la lista al cuadradito, tal como está.</summary>
+    /// <summary>"Add to favorites": the tab moves from the list to the tile as it is.</summary>
     public void Pin(BrowserTab tab)
     {
         if (IsFavoriteTab(tab) || Favorites.Add(tab.Url, tab.Title, tab.FaviconUrl) is not { } site) return;
         _favoriteTabs[site] = tab;
         var space = Spaces.FirstOrDefault(s => s.Tabs.Contains(tab));
-        space?.Tabs.Remove(tab); // sigue siendo la activa: solo deja de estar en la lista
-        if (tab == CurrentTab) CurrentTabChanged?.Invoke(this, EventArgs.Empty); // resalta su cuadradito
+        space?.Tabs.Remove(tab); // still the active tab; it just leaves the list
+        if (tab == CurrentTab) CurrentTabChanged?.Invoke(this, EventArgs.Empty); // highlight its tile
     }
 
-    /// <summary>"Quitar de favoritos": si su pestaña estaba abierta, vuelve a la lista.</summary>
+    /// <summary>Ctrl+D: the tab becomes a favorite or, if it is one, stops being one.</summary>
+    public void ToggleFavorite(BrowserTab tab)
+    {
+        var site = _favoriteTabs.FirstOrDefault(p => p.Value == tab).Key;
+        if (site is not null) Unpin(site.Url);
+        else if (!StartPage.Is(tab.Url)) Pin(tab);
+    }
+
+    /// <summary>"Remove from favorites": an open tab goes back to the list.</summary>
     public void Unpin(string url)
     {
         foreach (var site in Favorites.Items.Where(f => FavoritesService.SameSite(f.Url, url)).ToList())
@@ -302,7 +428,7 @@ public sealed class BrowserShell
         }
     }
 
-    /// <summary>Muestra una pestaña que no está en la lista (la de un favorito).</summary>
+    /// <summary>Shows a tab that is not in the list (a favorite's).</summary>
     private void Show(BrowserTab tab)
     {
         if (CurrentTab == tab) return;
@@ -311,7 +437,7 @@ public sealed class BrowserShell
         CurrentTabChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Ctrl+W sobre un favorito: cierra su pestaña (el cuadradito queda) y vuelve a la lista.</summary>
+    /// <summary>Ctrl+W on a favorite closes its tab (the tile stays) and returns to the list.</summary>
     private void CloseFavoriteTab(BrowserTab tab)
     {
         var site = _favoriteTabs.First(p => p.Value == tab).Key;
@@ -319,17 +445,17 @@ public sealed class BrowserShell
         foreach (var space in Spaces.Where(s => s.ActiveTab == tab))
             space.ActiveTab = space.Tabs.FirstOrDefault();
 
-        if (CurrentSpace.ActiveTab is null) NewTab();
+        if (CurrentSpace.ActiveTab is null) OpenStartPage();
         else CurrentTabChanged?.Invoke(this, EventArgs.Empty);
         CloseDevTools(tab);
         tab.Dispose();
+        RefreshNowPlaying();
     }
 
-    // ===== Apagado =====
 
     public void Shutdown()
     {
-        SaveSession(); // antes de cerrar las pestañas: así se puede "continuar donde lo dejaste"
+        SaveSession(); // before closing the tabs, so "continue where you left off" works
         foreach (var session in _devTools.Values.ToList()) session.Dispose();
         _devTools.Clear();
         foreach (var tab in Spaces.SelectMany(s => s.Tabs).Concat(_favoriteTabs.Values).ToList()) tab.Dispose();
@@ -338,7 +464,6 @@ public sealed class BrowserShell
         Downloads.Save();
     }
 
-    // ===== Sesión: "continuar donde lo dejaste" =====
 
     private const string SessionFile = "session.json";
     private readonly DispatcherQueueTimer _sessionTimer;
@@ -353,13 +478,12 @@ public sealed class BrowserShell
     public sealed class SpaceData
     {
         public string Name { get; set; } = "";
+        public string? Icon { get; set; }
         public List<string> Tabs { get; set; } = [];
         public int Active { get; set; }
     }
 
-    /// <summary>
-    /// Vuelve a abrir los spaces y pestañas de la última vez. Devuelve false si no había nada guardado.
-    /// </summary>
+    /// <summary>Reopens last session's spaces and tabs. Returns false when nothing was saved.</summary>
     public bool TryRestoreSession()
     {
         var data = JsonStore.Load<SessionData>(SessionFile);
@@ -369,7 +493,7 @@ public sealed class BrowserShell
         Spaces.Clear();
         foreach (var saved in data.Spaces)
         {
-            var space = new Space(string.IsNullOrWhiteSpace(saved.Name) ? $"Space {Spaces.Count + 1}" : saved.Name);
+            var space = new Space(string.IsNullOrWhiteSpace(saved.Name) ? $"Space {Spaces.Count + 1}" : saved.Name, saved.Icon);
             foreach (var url in saved.Tabs.Where(u => !string.IsNullOrWhiteSpace(u)))
             {
                 var tab = _engine.CreateTab(url);
@@ -383,7 +507,7 @@ public sealed class BrowserShell
         _restoring = false;
 
         CurrentSpaceChanged?.Invoke(this, EventArgs.Empty);
-        if (CurrentSpace.Tabs.Count == 0) NewTab();
+        if (CurrentSpace.Tabs.Count == 0) OpenStartPage();
         else CurrentTabChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
@@ -406,17 +530,22 @@ public sealed class BrowserShell
             Spaces = Spaces.Select(space => new SpaceData
             {
                 Name = space.Name,
+                Icon = space.Icon,
                 Tabs = space.Tabs.Select(t => t.Url).ToList(),
                 Active = space.ActiveTab is null ? 0 : Math.Max(0, space.Tabs.IndexOf(space.ActiveTab)),
             }).ToList(),
         });
     }
 
-    // ===== Internos =====
 
     private void Wire(BrowserTab tab)
     {
         tab.NewTabRequested += (_, url) => NewTab(url);
+        tab.PeekRequested += (_, url) =>
+        {
+            if (PeekRequested is { } peek) peek(this, (tab, url));
+            else NewTab(url);
+        };
         tab.FullscreenChanged += (_, fullscreen) => { if (tab == CurrentTab) FullscreenChanged?.Invoke(this, fullscreen); };
         tab.DownloadStarted += (_, download) => DownloadStarted?.Invoke(this, Downloads.Start(download));
         tab.DownloadUpdated += (_, download) => Downloads.Update(download);
@@ -430,8 +559,14 @@ public sealed class BrowserShell
                     ScheduleSessionSave();
                     break;
                 case nameof(BrowserTab.Title):
+                    History.Describe(tab.Url, tab.Title, tab.FaviconUrl);
+                    break;
                 case nameof(BrowserTab.FaviconUrl):
                     History.Describe(tab.Url, tab.Title, tab.FaviconUrl);
+                    if (_favoriteTabs.FirstOrDefault(p => p.Value == tab).Key is { } site) Favorites.UpdateIcon(site, tab.FaviconUrl);
+                    break;
+                case nameof(BrowserTab.Media):
+                    RefreshNowPlaying();
                     break;
             }
         };

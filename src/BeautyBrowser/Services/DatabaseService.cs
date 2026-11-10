@@ -5,10 +5,7 @@ using Microsoft.Data.Sqlite;
 
 namespace BeautyBrowser.Services;
 
-/// <summary>
-/// Almacén SQLite local para el navegador (historial y configuración).
-/// Ubicación en la PC del usuario: %LOCALAPPDATA%\BeautyBrowser\browser.db
-/// </summary>
+/// <summary>Local SQLite store for history and settings, at %LOCALAPPDATA%\BeautyBrowser\browser.db.</summary>
 public sealed class DatabaseService
 {
     public static string DatabasePath { get; } = Path.Combine(
@@ -62,7 +59,6 @@ public sealed class DatabaseService
         cmd.ExecuteNonQuery();
     }
 
-    // ===== Historial =====
 
     public void RecordVisit(string url, string? title = null, string? faviconUrl = null)
     {
@@ -192,7 +188,6 @@ public sealed class DatabaseService
         };
     }
 
-    // ===== Configuración (Settings) =====
 
     public string GetSetting(string key, string defaultValue = "")
     {
@@ -222,7 +217,7 @@ public sealed class DatabaseService
         cmd.ExecuteNonQuery();
     }
 
-    /// <summary>Borra toda la configuración (vuelven los valores predeterminados).</summary>
+    /// <summary>Deletes every setting, so the defaults come back.</summary>
     public void ClearSettings()
     {
         using var conn = new SqliteConnection(_connectionString);

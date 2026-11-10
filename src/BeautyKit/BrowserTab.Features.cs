@@ -4,38 +4,33 @@ using CefSharp.Enums;
 
 namespace BeautyKit;
 
-/// <summary>Estado de una descarga (lo publica BrowserTab en el hilo de UI).</summary>
 public sealed record BrowserDownload(
     int Id, string Url, string FileName, string FullPath,
     long TotalBytes, long ReceivedBytes, bool IsComplete, bool IsCancelled);
 
-// Pantalla completa, menú contextual, comandos de edición, descargas y drag & drop.
 public sealed partial class BrowserTab
 {
     private bool _isFullscreen;
 
-    // Drag & drop: arrastre que empezó DENTRO de la página (texto, links, elementos draggable).
+    // Drag and drop that started inside the page (text, links, draggable elements).
     private bool _internalDrag;
     private DragOperationsMask _dragAllowed;
     private DragOperationsMask _dragOperation;
 
-    /// <summary>La página entró o salió de pantalla completa (por ejemplo, un video de YouTube).</summary>
+    /// <summary>The page entered or left full screen (a YouTube video, for instance).</summary>
     public event EventHandler<bool>? FullscreenChanged;
 
-    /// <summary>Clic derecho en la página: BrowserView arma el menú.</summary>
     internal event Action<ContextMenuInfo>? ContextMenuRequested;
 
-    /// <summary>Empezó una descarga (ya tiene ruta asignada en la carpeta Descargas).</summary>
+    /// <summary>A download started; it already has a path in the Downloads folder.</summary>
     public event EventHandler<BrowserDownload>? DownloadStarted;
 
-    /// <summary>Progreso, fin o cancelación de una descarga.</summary>
     public event EventHandler<BrowserDownload>? DownloadUpdated;
 
-    // ===== Zoom =====
 
     private double _zoomLevel;
 
-    /// <summary>Zoom actual en porcentaje (Chromium: cada nivel es ×1.2).</summary>
+    /// <summary>Current zoom in percent. Each Chromium zoom level is ×1.2.</summary>
     public int ZoomPercent => (int)Math.Round(Math.Pow(1.2, _zoomLevel) * 100);
 
     public void ZoomIn() => SetZoomLevel(_zoomLevel + 0.5);
@@ -66,12 +61,11 @@ public sealed partial class BrowserTab
             _browser.ExecuteScriptAsync("if (document.fullscreenElement) document.exitFullscreen();");
     }
 
-    // ===== Comandos (los usa el menú contextual) =====
 
     internal void OpenInNewTab(string url) => NewTabRequested?.Invoke(this, url);
     internal void ViewSource() => OpenInNewTab("view-source:" + Url);
     internal void Download(string url) => Host()?.StartDownload(url);
-    internal void Print() => Host()?.Print();
+    public void Print() => Host()?.Print();
     internal void ReplaceMisspelling(string word) => Host()?.ReplaceMisspelling(word);
 
     internal void Undo() => _browser.Undo();
@@ -82,18 +76,13 @@ public sealed partial class BrowserTab
     internal void Delete() => _browser.Delete();
     internal void SelectAll() => _browser.SelectAll();
 
-    /// <summary>
-    /// Se pidió inspeccionar el elemento en (x, y). La app abre las DevTools acopladas dentro de
-    /// la ventana (ver <see cref="BrowserEngine.OpenDevTools"/>).
-    /// </summary>
+    /// <summary>Asks the app to open DevTools docked in the window, inspecting the element at (x, y).</summary>
     public event EventHandler<(int X, int Y)>? InspectRequested;
 
     internal void Inspect(int x, int y) => InspectRequested?.Invoke(this, (x, y));
 
-    /// <summary>Acceso al protocolo de DevTools de esta pestaña (lo usa DevToolsSession).</summary>
     internal IBrowserHost? DevToolsHost() => Host();
 
-    // ===== Drag & drop dentro de la página =====
 
     private bool BeginInternalDrag(DragOperationsMask allowed, IDragData data, int x, int y)
     {
@@ -110,7 +99,7 @@ public sealed partial class BrowserTab
         return true;
     }
 
-    /// <summary>Mientras hay un arrastre interno, los movimientos del mouse se reportan como "drag over".</summary>
+    /// <summary>While an internal drag is active, mouse moves are reported as drag-over.</summary>
     private bool TryContinueInternalDrag(int x, int y, CefEventFlags flags)
     {
         if (!_internalDrag) return false;
@@ -118,7 +107,7 @@ public sealed partial class BrowserTab
         return true;
     }
 
-    /// <summary>Soltar el botón termina el arrastre interno: drop sobre la página.</summary>
+    /// <summary>Releasing the button ends the internal drag with a drop on the page.</summary>
     private bool TryEndInternalDrag(int x, int y, CefEventFlags flags, bool cancelled = false)
     {
         if (!_internalDrag) return false;
@@ -141,7 +130,6 @@ public sealed partial class BrowserTab
         return true;
     }
 
-    // ===== Drag & drop desde afuera (archivos del Explorador, links, texto) =====
 
     internal void ExternalDragEnter(IDragData data, int x, int y)
     {
@@ -149,7 +137,7 @@ public sealed partial class BrowserTab
         Host()?.DragTargetDragEnter(data, new MouseEvent(x, y, CefEventFlags.None), DragOperationsMask.Every);
     }
 
-    /// <summary>Devuelve la operación que la página acepta en este punto (según el último aviso de CEF).</summary>
+    /// <summary>The operation the page accepts at this point, according to CEF's last answer.</summary>
     internal DragOperationsMask ExternalDragOver(int x, int y)
     {
         Host()?.DragTargetDragOver(new MouseEvent(x, y, CefEventFlags.None), DragOperationsMask.Every);
@@ -160,7 +148,6 @@ public sealed partial class BrowserTab
 
     internal void ExternalDrop(int x, int y) => Host()?.DragTargetDragDrop(new MouseEvent(x, y, CefEventFlags.None));
 
-    // ===== Handlers de CEF =====
 
     private sealed class TabContextMenuHandler(BrowserTab tab) : IContextMenuHandler
     {
@@ -172,7 +159,7 @@ public sealed partial class BrowserTab
 
         public void OnContextMenuDismissed(IWebBrowser chromiumWebBrowser, IBrowser browser, IFrame frame) { }
 
-        // Reemplazamos el menú de CEF por uno propio (WinUI) con las opciones de Chrome.
+        // CEF's menu is replaced by our own WinUI menu with Chrome's entries.
         public bool RunContextMenu(IWebBrowser chromiumWebBrowser, IBrowser browser, IFrame frame,
             IContextMenuParams parameters, IMenuModel model, IRunContextMenuCallback callback)
         {
@@ -185,7 +172,7 @@ public sealed partial class BrowserTab
                 parameters.MisspelledWord ?? "",
                 parameters.DictionarySuggestions?.ToArray() ?? []);
 
-            callback.Cancel(); // el menú de CEF no se muestra; las acciones las ejecutamos nosotros
+            callback.Cancel(); // CEF's menu is not shown; the actions run on our side
             tab.OnUi(() => tab.ContextMenuRequested?.Invoke(info));
             return true;
         }
@@ -193,12 +180,12 @@ public sealed partial class BrowserTab
 
     private sealed class TabDownloadHandler(BrowserTab tab) : IDownloadHandler
     {
-        // Rutas asignadas por id de descarga (CEF a veces no informa FullPath hasta avanzar).
+        // Paths assigned per download id: CEF sometimes reports FullPath only after some progress.
         private readonly Dictionary<int, string> _paths = [];
 
         public bool CanDownload(IWebBrowser chromiumWebBrowser, IBrowser browser, string url, string requestMethod) => true;
 
-        // Todo va directo a la carpeta Descargas, sin diálogo; si el nombre existe se numera.
+        // Downloads go straight to the Downloads folder without a dialog; existing names get a number.
         public bool OnBeforeDownload(IWebBrowser chromiumWebBrowser, IBrowser browser, DownloadItem downloadItem,
             IBeforeDownloadCallback callback)
         {
@@ -207,7 +194,7 @@ public sealed partial class BrowserTab
             var path = UniquePath(Path.Combine(DownloadsDirectory, name));
             _paths[downloadItem.Id] = path;
 
-            // Con "preguntar dónde guardar", Chromium muestra el diálogo de Guardar como (arranca en esa ruta).
+            // With "ask where to save", Chromium shows the Save As dialog starting at this path.
             callback.Continue(path, showDialog: AskWhereToSave);
 
             var info = ToInfo(downloadItem, path);
@@ -219,7 +206,7 @@ public sealed partial class BrowserTab
             IDownloadItemCallback callback)
         {
             if (!_paths.TryGetValue(downloadItem.Id, out var path)) return;
-            // Si elegiste otra ruta en "Guardar como", Chromium informa la real.
+            // If another path was picked in Save As, Chromium reports the real one.
             if (!string.IsNullOrEmpty(downloadItem.FullPath)) path = _paths[downloadItem.Id] = downloadItem.FullPath;
             var info = ToInfo(downloadItem, path);
             if (info.IsComplete || info.IsCancelled) _paths.Remove(downloadItem.Id);

@@ -4,9 +4,9 @@ obj/
 *.user
 *.binlog
 
-# Instalador (se generan con installer/build-installer.ps1)
+# Built by installer/build-installer.ps1
 artifacts/
 installer/BeautyInstaller/payload.zip
 
-# CEF compilado con codecs (tools/build-cef-codecs.ps1): pesa ~300 MB, no va al repo
+# CEF built with codecs by tools/build-cef-codecs.ps1 (~300 MB)
 third_party/cef-codecs/

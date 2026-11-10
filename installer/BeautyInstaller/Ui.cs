@@ -1,5 +1,5 @@
 #nullable disable
-// Copiado de BeautyScreenshot (src/Ui.cs): fuentes, curvas y helpers de animación.
+// From Beauty Screenshot (src/Ui.cs): fonts, curves and animation helpers.
 using System;
 using System.Windows;
 using System.Windows.Media;

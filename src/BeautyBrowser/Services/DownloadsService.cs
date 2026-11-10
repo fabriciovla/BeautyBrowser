@@ -9,7 +9,7 @@ namespace BeautyBrowser.Services;
 
 public sealed class DownloadEntry : INotifyPropertyChanged
 {
-    private static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("es-AR");
+    private static readonly CultureInfo Culture = CultureInfo.CurrentCulture;
 
     private long _totalBytes;
     private long _receivedBytes;
@@ -31,16 +31,16 @@ public sealed class DownloadEntry : INotifyPropertyChanged
     [JsonIgnore] public double Progress => TotalBytes > 0 ? 100.0 * ReceivedBytes / TotalBytes : 0;
     [JsonIgnore] public bool IsIndeterminate => IsInProgress && TotalBytes <= 0;
 
-    /// <summary>"7,6 MB — github.com", "3,1 de 7,6 MB — github.com" o "Cancelada".</summary>
+    /// <summary>"7.6 MB — github.com", "3.1 of 7.6 MB — github.com" or "Canceled".</summary>
     [JsonIgnore]
     public string Detail
     {
         get
         {
             var host = Uri.TryCreate(Url, UriKind.Absolute, out var uri) ? uri.Host.Replace("www.", "") : "";
-            var size = IsCancelled ? "Cancelada"
+            var size = IsCancelled ? L.T("Canceled", "Cancelada")
                 : IsComplete ? FormatSize(Math.Max(TotalBytes, ReceivedBytes))
-                : TotalBytes > 0 ? $"{FormatSize(ReceivedBytes)} de {FormatSize(TotalBytes)}"
+                : TotalBytes > 0 ? L.T($"{FormatSize(ReceivedBytes)} of {FormatSize(TotalBytes)}", $"{FormatSize(ReceivedBytes)} de {FormatSize(TotalBytes)}")
                 : FormatSize(ReceivedBytes);
             return string.IsNullOrEmpty(host) ? size : $"{size} — {host}";
         }
@@ -69,13 +69,13 @@ public sealed class DownloadEntry : INotifyPropertyChanged
         if (EqualityComparer<T>.Default.Equals(field, value)) return;
         field = value;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-        // Las propiedades derivadas cambian con cualquiera de las de estado.
+        // Derived properties change with any of the state properties.
         foreach (var derived in new[] { nameof(IsInProgress), nameof(Progress), nameof(IsIndeterminate), nameof(Detail) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(derived));
     }
 }
 
-/// <summary>Descargas recientes (la "biblioteca" de la sidebar). Se guardan en downloads.json.</summary>
+/// <summary>Recent downloads, stored in downloads.json.</summary>
 public sealed class DownloadsService
 {
     private const string FileName = "downloads.json";
@@ -85,12 +85,12 @@ public sealed class DownloadsService
 
     public DownloadsService()
     {
-        // Solo recordamos las terminadas que todavía existen en disco.
+        // Only finished downloads that still exist on disk are kept.
         foreach (var entry in JsonStore.Load<List<DownloadEntry>>(FileName).Where(e => e.IsComplete && File.Exists(e.FullPath)))
             Items.Add(entry);
     }
 
-    /// <summary>Más nuevas primero.</summary>
+    /// <summary>Newest first.</summary>
     public ObservableCollection<DownloadEntry> Items { get; } = [];
 
     public DownloadEntry Start(BrowserDownload download)

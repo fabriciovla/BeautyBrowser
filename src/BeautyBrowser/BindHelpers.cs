@@ -2,7 +2,7 @@ using Microsoft.UI.Xaml;
 
 namespace BeautyBrowser;
 
-/// <summary>Funciones auxiliares para usar dentro de {x:Bind}.</summary>
+/// <summary>Helpers for {x:Bind}.</summary>
 public static class BindHelpers
 {
     public static Visibility VisibleIfNull(object? value) => value is null ? Visibility.Visible : Visibility.Collapsed;

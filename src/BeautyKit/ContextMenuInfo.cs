@@ -2,10 +2,7 @@ using CefSharp;
 
 namespace BeautyKit;
 
-/// <summary>
-/// Todo lo que hace falta para armar el menú del clic derecho.
-/// Es una copia: los parámetros de CEF solo valen durante el callback.
-/// </summary>
+/// <summary>A copy of CEF's context menu parameters, which are only valid during the callback.</summary>
 internal sealed record ContextMenuInfo(
     int X,
     int Y,

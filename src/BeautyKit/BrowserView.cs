@@ -1,4 +1,4 @@
-using CefSharp;
+﻿using CefSharp;
 using CefSharp.Enums;
 using Microsoft.UI;
 using Microsoft.UI.Input;
@@ -12,17 +12,22 @@ using Windows.UI.Core;
 namespace BeautyKit;
 
 /// <summary>
-/// Muestra la pestaña activa dentro de la UI y le reenvía mouse, teclado y foco.
-/// Se usa en XAML como cualquier control: &lt;kit:BrowserView CornerRadius="10" /&gt;.
+/// Shows the active tab inside the UI and forwards mouse, keyboard and focus to it. Used in XAML like any control:
+/// &lt;kit:BrowserView CornerRadius="10" /&gt;.
 /// </summary>
 public sealed partial class BrowserView : ContentControl
 {
-    // Atajos que maneja la app (KeyboardAccelerators), no la página.
-    // Con AltGr (Windows lo manda como Ctrl+Alt) no es un atajo: es un carácter, ej. @ o \.
+    // Shortcuts the app handles (KeyboardAccelerators) instead of the page. AltGr arrives as Ctrl+Alt and is a
+    // character (@, \…), not a shortcut.
     private static bool IsAppShortcut(VirtualKey key, bool ctrl, bool shift, bool alt) =>
         (ctrl && !alt && key is VirtualKey.T or VirtualKey.W or VirtualKey.L or VirtualKey.R or VirtualKey.H) ||
-        (ctrl && !alt && key is VirtualKey.Tab or VirtualKey.PageUp or VirtualKey.PageDown) ||   // cambiar de pestaña
-        (ctrl && !alt && !shift && key is >= VirtualKey.Number1 and <= VirtualKey.Number9) ||    // ir a la pestaña N
+        (ctrl && !alt && key is VirtualKey.J or VirtualKey.S or VirtualKey.D or VirtualKey.F or VirtualKey.G
+            or VirtualKey.P or VirtualKey.U or VirtualKey.Number0 or VirtualKey.NumberPad0 or VirtualKey.Add
+            or VirtualKey.Subtract or (VirtualKey)187 or (VirtualKey)189) ||
+        (alt && !ctrl && key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Home or VirtualKey.D) || // back, forward, home, address bar
+        (!ctrl && !alt && key is VirtualKey.F3 or VirtualKey.F6) ||
+        (ctrl && !alt && key is VirtualKey.Tab or VirtualKey.PageUp or VirtualKey.PageDown) ||   // switch tabs
+        (ctrl && !alt && !shift && key is >= VirtualKey.Number1 and <= VirtualKey.Number9) ||    // go to tab N
         (ctrl && shift && !alt && key == VirtualKey.I) ||   // DevTools
         (!ctrl && key is VirtualKey.F5 or VirtualKey.F12);
 
@@ -40,9 +45,8 @@ public sealed partial class BrowserView : ContentControl
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
 
-        // El frame se muestra a su tamaño real, anclado arriba a la izquierda (lo dimensiona RefreshVisual).
-        // Si se estirara al tamaño del control, al cambiar el tamaño de la página el frame viejo se vería
-        // deformado hasta que Chromium entrega el nuevo. Así, como en Chrome, queda quieto un instante.
+        // The frame is shown at its real size anchored to the top left (RefreshVisual sizes it). Stretched to the
+        // control, the old frame would look distorted during a resize until Chromium delivers the new one.
         _page = new Image
         {
             Stretch = Stretch.Fill,
@@ -56,18 +60,23 @@ public sealed partial class BrowserView : ContentControl
         _layers = new Grid();
         _layers.Children.Add(_page);
         _layers.Children.Add(overlay);
-        if (BrowserTab.UseGpu) CreateGpuPanel(_layers); // los frames van por la GPU (ver BrowserView.Gpu)
+        if (BrowserTab.UseGpu) CreateGpuPanel(_layers); // frames go through the GPU (see BrowserView.Gpu)
 
-        // Fondo blanco: además de verse bien mientras carga, hace que toda el área reciba el mouse.
+        // A white background looks right while loading and makes the whole area hit-testable.
         _clip = new Border { Child = _layers, Background = new SolidColorBrush(Colors.White) };
         Content = _clip;
 
-        RegisterPropertyChangedCallback(CornerRadiusProperty, (_, _) => _clip.CornerRadius = CornerRadius);
+        // Clip the CPU image; the GPU image rounds its own corners (GpuCorners).
+        RegisterPropertyChangedCallback(CornerRadiusProperty, (_, _) =>
+        {
+            _clip.CornerRadius = CornerRadius;
+            if (_gpuPanel is not null) PresentGpu(); // the GPU path rounds while drawing, so redraw with the new radius
+        });
 
         SizeChanged += (_, _) => UpdateSize();
         Loaded += (_, _) =>
         {
-            XamlRoot.Changed += (_, _) => UpdateSize(); // DPI, maximizar, etc.
+            XamlRoot.Changed += (_, _) => UpdateSize(); // DPI, maximize…
             UpdateSize();
         };
 
@@ -76,7 +85,11 @@ public sealed partial class BrowserView : ContentControl
         PointerReleased += OnPointerReleased;
         PointerWheelChanged += OnPointerWheelChanged;
         PointerExited += OnPointerExited;
-        PointerCaptureLost += (_, _) => _tab?.SendCaptureLost();
+        PointerCaptureLost += (_, _) =>
+        {
+            EndWindowDrag();
+            _tab?.SendCaptureLost();
+        };
 
         KeyDown += (_, e) => OnKey(e, up: false);
         KeyUp += (_, e) => OnKey(e, up: true);
@@ -87,7 +100,7 @@ public sealed partial class BrowserView : ContentControl
         SetupDragAndDrop();
     }
 
-    /// <summary>La pestaña que se muestra. Las demás quedan ocultas (y Chromium deja de dibujarlas).</summary>
+    /// <summary>The tab being shown. The others stay hidden and Chromium stops rendering them.</summary>
     public BrowserTab? Tab
     {
         get => _tab;
@@ -131,15 +144,15 @@ public sealed partial class BrowserView : ContentControl
         _tab.Resize(
             (int)Math.Round(ActualWidth), (int)Math.Round(ActualHeight), scale,
             ((int)Math.Round(origin.X * scale), (int)Math.Round(origin.Y * scale)));
-        RefreshVisual(); // por si cambió la escala de pantalla (el frame se mide en píxeles físicos)
+        RefreshVisual(); // the display scale may have changed (frames are in physical pixels)
     }
 
     private void RefreshVisual()
     {
         if (_gpuPanel is null && BrowserTab.UseGpu) CreateGpuPanel(_layers);
 
-        // Por GPU, salvo que Chromium haya caído al camino por CPU (ej. si se cayó su proceso de GPU):
-        // entonces se muestra el bitmap como siempre, para no quedar en blanco.
+        // GPU path, unless Chromium fell back to the CPU (if its GPU process crashed, for instance); then the bitmap is
+        // shown as usual so the page does not go blank.
         if (_gpuPanel is not null)
         {
             if (_tab?.GpuFrame is not null || _tab?.Frame is null)
@@ -155,7 +168,7 @@ public sealed partial class BrowserView : ContentControl
         var frame = _tab?.Frame;
         _page.Source = frame;
 
-        // Tamaño real del frame en DIPs (los frames vienen en píxeles físicos).
+        // The frame's real size in DIPs; frames come in physical pixels.
         var scale = XamlRoot?.RasterizationScale ?? 1;
         _page.Width = frame is null ? double.NaN : frame.PixelWidth / scale;
         _page.Height = frame is null ? double.NaN : frame.PixelHeight / scale;
@@ -176,12 +189,69 @@ public sealed partial class BrowserView : ContentControl
         }
     }
 
-    // ===== Mouse =====
+
+    /// <summary>
+    /// Height in DIPs of the strip at the top of the page that drags the window like a title bar: press on an empty
+    /// spot (arrow cursor, not on a link or text) and move. Plain clicks still reach the page. 0 turns it off.
+    /// </summary>
+    public double WindowDragZone { get; set; }
+
+    /// <summary>
+    /// Dragging the window from the page: starts (true on the first move), continues with every move while pressed and
+    /// ends on release (<see cref="WindowDragEnded"/>). The app moves the window.
+    /// </summary>
+    public event EventHandler<bool>? WindowDragMoved;
+
+    public event EventHandler? WindowDragEnded;
+
+    private bool _windowDragging;
+
+    /// <summary>Double click on an empty spot of the drag strip: maximize or restore.</summary>
+    public event EventHandler? WindowMaximizeToggleRequested;
+
+    private const double WindowDragThreshold = 5;
+    private bool _cursorIsArrow = true;
+    private Windows.Foundation.Point? _windowDragStart;
+
+    private void EndWindowDrag()
+    {
+        if (!_windowDragging) return;
+        _windowDragging = false;
+        WindowDragEnded?.Invoke(this, EventArgs.Empty);
+    }
+
+    private bool InWindowDragZone(Windows.Foundation.Point position) =>
+        WindowDragZone > 0 && _cursorIsArrow && position.Y >= 0 && position.Y < WindowDragZone;
+
 
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (_tab is null) return;
         var point = e.GetCurrentPoint(this);
+
+        if (_windowDragging)
+        {
+            if (point.Properties.IsLeftButtonPressed) WindowDragMoved?.Invoke(this, false);
+            else EndWindowDrag();
+            e.Handled = true;
+            return;
+        }
+
+        if (_windowDragStart is { } start && point.Properties.IsLeftButtonPressed)
+        {
+            var p = point.Position;
+            if (Math.Abs(p.X - start.X) >= WindowDragThreshold || Math.Abs(p.Y - start.Y) >= WindowDragThreshold)
+            {
+                // The page releases what it had pressed and from here on the mouse moves the window. Pointer capture is
+                // kept so moves arrive even when the mouse leaves the view.
+                _windowDragStart = null;
+                _windowDragging = true;
+                _tab.SendCaptureLost();
+                WindowDragMoved?.Invoke(this, true);
+                e.Handled = true;
+                return;
+            }
+        }
         _tab.SendMouseMove((int)point.Position.X, (int)point.Position.Y, Flags(point.Properties), leave: false);
         e.Handled = true;
     }
@@ -192,6 +262,9 @@ public sealed partial class BrowserView : ContentControl
         var point = e.GetCurrentPoint(this);
         _tab.SendMouseMove((int)point.Position.X, (int)point.Position.Y, Flags(point.Properties), leave: true);
     }
+
+    /// <summary>Where the last click on the page happened (DIPs, relative to the view); the mini window grows from there.</summary>
+    public Windows.Foundation.Point? LastPressPosition { get; private set; }
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
@@ -206,10 +279,18 @@ public sealed partial class BrowserView : ContentControl
 
         if (ButtonOf(point.Properties.PointerUpdateKind) is not { } button) return;
 
+        LastPressPosition = point.Position;
         Focus(FocusState.Pointer);
         CapturePointer(e.Pointer);
 
         var clickCount = _clicks.Press(button, point.Position);
+        var emptyTop = button == MouseButtonType.Left && InWindowDragZone(point.Position);
+        _windowDragStart = emptyTop ? point.Position : null;
+        if (emptyTop && clickCount == 2)
+        {
+            _windowDragStart = null;
+            WindowMaximizeToggleRequested?.Invoke(this, EventArgs.Empty);
+        }
         _tab.SendMouseClick((int)point.Position.X, (int)point.Position.Y, Flags(point.Properties), button, up: false, clickCount);
         e.Handled = true;
     }
@@ -220,6 +301,14 @@ public sealed partial class BrowserView : ContentControl
         var point = e.GetCurrentPoint(this);
         if (ButtonOf(point.Properties.PointerUpdateKind) is not { } button) return;
 
+        _windowDragStart = null;
+        if (_windowDragging)
+        {
+            EndWindowDrag(); // the page already released the click (capture lost), so no mouse-up is sent
+            ReleasePointerCapture(e.Pointer);
+            e.Handled = true;
+            return;
+        }
         _tab.SendMouseClick((int)point.Position.X, (int)point.Position.Y, Flags(point.Properties), button, up: true, _clicks.Count);
         ReleasePointerCapture(e.Pointer);
         e.Handled = true;
@@ -253,13 +342,12 @@ public sealed partial class BrowserView : ContentControl
         return flags;
     }
 
-    // ===== Teclado =====
 
     private void OnKey(KeyRoutedEventArgs e, bool up)
     {
         if (_tab is null) return;
 
-        // Esc sale de pantalla completa (en Chrome lo maneja el navegador, no la página).
+        // Esc leaves full screen; in Chrome the browser handles it, not the page.
         if (!up && e.Key == VirtualKey.Escape && _tab.IsFullscreen)
         {
             _tab.ExitFullscreen();
@@ -267,10 +355,10 @@ public sealed partial class BrowserView : ContentControl
             return;
         }
 
-        if (IsAppShortcut(e.Key, IsDown(VirtualKey.Control), IsDown(VirtualKey.Shift), IsDown(VirtualKey.Menu))) return; // lo maneja la app
+        if (IsAppShortcut(e.Key, IsDown(VirtualKey.Control), IsDown(VirtualKey.Shift), IsDown(VirtualKey.Menu))) return; // the app handles it
 
         var status = e.KeyStatus;
-        // NativeKeyCode = el lParam de WM_KEYDOWN/WM_KEYUP.
+        // NativeKeyCode is the lParam of WM_KEYDOWN/WM_KEYUP.
         var native = 1 | ((int)status.ScanCode << 16) | (status.IsExtendedKey ? 1 << 24 : 0)
                      | (status.IsMenuKeyDown ? 1 << 29 : 0)
                      | (up ? (1 << 30) | (1 << 31) : status.WasKeyDown ? 1 << 30 : 0);
@@ -285,12 +373,12 @@ public sealed partial class BrowserView : ContentControl
             WindowsKeyCode = (int)e.Key,
             NativeKeyCode = native,
             Modifiers = flags,
-            // Con AltGr Windows manda WM_KEYDOWN, no WM_SYSKEYDOWN: no es una tecla de sistema.
+            // With AltGr Windows sends WM_KEYDOWN, not WM_SYSKEYDOWN: it is not a system key.
             IsSystemKey = status.IsMenuKeyDown && !IsAltGr(),
         });
 
-        // Solo marcamos como manejadas las teclas que XAML usa para mover el foco (Tab/flechas).
-        // Si marcamos todas, WinUI no genera CharacterReceived y no se puede escribir texto.
+        // Only keys XAML uses to move focus (Tab, arrows) are marked handled. Marking every key stops WinUI from
+        // raising CharacterReceived and text could not be typed.
         if (e.Key is VirtualKey.Tab or VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down)
             e.Handled = true;
     }
@@ -299,8 +387,8 @@ public sealed partial class BrowserView : ContentControl
     {
         if (_tab is null) return;
 
-        // AltGr (@, \, #, [, ], {, }, ~, €… en teclados en español) llega como Ctrl+Alt. Si se lo mandamos a
-        // Chromium así, lo toma como un atajo y no escribe nada: va como texto común, marcado AltGr.
+        // AltGr (@, \, #, [, ], {, }, ~, €… on Spanish keyboards) arrives as Ctrl+Alt. Chromium would take it as a
+        // shortcut and type nothing, so it is sent as regular text flagged AltGr.
         var altGr = IsAltGr();
         var modifiers = KeyboardFlags();
         if (altGr) modifiers = (modifiers & ~(CefEventFlags.ControlDown | CefEventFlags.AltDown)) | CefEventFlags.AltGrDown;
@@ -330,7 +418,6 @@ public sealed partial class BrowserView : ContentControl
     private static bool IsDown(VirtualKey key) =>
         InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
 
-    // ===== Cursor =====
 
     private void OnCursorChanged(CursorType type)
     {
@@ -350,10 +437,11 @@ public sealed partial class BrowserView : ContentControl
             "NorthwestResize" or "SoutheastResize" or "NorthwestSoutheastResize" => InputSystemCursorShape.SizeNorthwestSoutheast,
             _ => InputSystemCursorShape.Arrow,
         };
+        _cursorIsArrow = shape == InputSystemCursorShape.Arrow;
         ProtectedCursor = InputSystemCursor.Create(shape);
     }
 
-    /// <summary>Cuenta clics consecutivos (doble/triple clic) como lo hace Windows.</summary>
+    /// <summary>Counts consecutive clicks (double, triple) the way Windows does.</summary>
     private sealed class ClickCounter
     {
         private const double MaxDistance = 4;

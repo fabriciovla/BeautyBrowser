@@ -2,7 +2,7 @@
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="1.0.0.0" name="BeautyBrowserSetup.app" />
 
-  <!-- Se instala para el usuario actual: no hace falta ser administrador. -->
+  <!-- Installs for the current user, so no administrator rights are needed. -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">

@@ -8,12 +8,12 @@ using System.Text;
 namespace BeautyKit.DevTools;
 
 /// <summary>
-/// Servidor WebSocket mínimo en 127.0.0.1 (puerto aleatorio) que conecta la interfaz de DevTools
-/// —una página web normal que se muestra dentro de la app— con la página inspeccionada.
+/// Minimal WebSocket server on 127.0.0.1 that connects the DevTools frontend (a regular page shown in the app) to the
+/// inspected page.
 /// </summary>
 /// <remarks>
-/// No usamos el "remote debugging port" de Chromium porque cualquier proceso local podría controlar
-/// el navegador. Acá cada sesión tiene un token aleatorio de 128 bits en la ruta: sin el token, no hay conexión.
+/// Chromium's remote debugging port is not used because any local process could drive the browser through it.
+/// Instead, every session has a random 128-bit token in its path.
 /// </remarks>
 internal sealed class DevToolsBridge : IDisposable
 {
@@ -91,11 +91,10 @@ internal sealed class DevToolsBridge : IDisposable
         }
         catch
         {
-            // Conexión cortada: DevTools se reconecta solo si se recarga.
+            // Connection dropped; the DevTools frontend reconnects when it is reloaded.
         }
     }
 
-    /// <summary>Lee la petición HTTP hasta la línea vacía (máximo 16 KB).</summary>
     private static async Task<string?> ReadHeadersAsync(NetworkStream stream)
     {
         var buffer = new List<byte>(1024);

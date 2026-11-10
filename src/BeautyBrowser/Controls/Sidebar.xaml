@@ -7,7 +7,7 @@
     xmlns:local="using:BeautyBrowser"
     xmlns:services="using:BeautyBrowser.Services">
 
-    <!-- Panel de vidrio flotante (o fijo, si el usuario lo ancla). -->
+    <!-- Glass panel, floating or pinned. -->
     <Grid
         x:Name="Panel"
         Padding="10,10,8,8"
@@ -17,51 +17,52 @@
         CornerRadius="{StaticResource BeautyPanelCornerRadius}"
         RowSpacing="6">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />  <!-- 0 biblioteca + navegación -->
-            <RowDefinition Height="Auto" />  <!-- 1 URL -->
-            <RowDefinition Height="Auto" />  <!-- 2 favoritos -->
-            <RowDefinition Height="Auto" />  <!-- 3 nombre del space -->
-            <RowDefinition Height="Auto" />  <!-- 4 divisor + limpiar -->
-            <RowDefinition Height="Auto" />  <!-- 5 nueva pestaña -->
-            <RowDefinition Height="*" />     <!-- 6 pestañas -->
-            <RowDefinition Height="Auto" />  <!-- 7 biblioteca + spaces -->
+            <RowDefinition Height="Auto" />  <!-- 0 library and navigation -->
+            <RowDefinition Height="Auto" />  <!-- 1 address -->
+            <RowDefinition Height="Auto" />  <!-- 2 favorites -->
+            <RowDefinition Height="Auto" />  <!-- 3 space name -->
+            <RowDefinition Height="Auto" />  <!-- 4 divider and clear -->
+            <RowDefinition Height="Auto" />  <!-- 5 new tab -->
+            <RowDefinition Height="*" />     <!-- 6 tabs -->
+            <RowDefinition Height="Auto" />  <!-- 7 now playing -->
+            <RowDefinition Height="Auto" />  <!-- 8 downloads and spaces -->
         </Grid.RowDefinitions>
 
-        <!-- ===== Biblioteca + navegación ===== -->
+        <!-- Glass grain (Settings → Appearance), under the content -->
+        <controls:NoiseLayer Grid.RowSpan="9" Margin="-10,-10,-8,-8" />
+
         <Grid>
             <StackPanel Orientation="Horizontal" Spacing="2">
-                <!-- Abre la biblioteca (historial, descargas, ajustes) en este mismo costado -->
                 <Button
                     x:Name="MenuButton"
                     Click="Library_Click"
                     Style="{StaticResource BeautyIconButton}"
-                    ToolTipService.ToolTip="Historial, descargas y ajustes (Ctrl+H)">
+                    ToolTipService.ToolTip="{local:T En='History, downloads and settings (Ctrl+H)', Es='Historial, descargas y ajustes (Ctrl+H)'}">
                     <FontIcon FontSize="14" Glyph="&#xE8F1;" />
                 </Button>
                 <Button
                     x:Name="DockButton"
                     Click="Dock_Click"
                     Style="{StaticResource BeautyIconButton}"
-                    ToolTipService.ToolTip="Fijar barra lateral">
+                    ToolTipService.ToolTip="{local:T En='Pin sidebar (Ctrl+S)', Es='Fijar barra lateral (Ctrl+S)'}">
                     <FontIcon x:Name="DockIcon" FontSize="14" Glyph="&#xE90C;" />
                 </Button>
             </StackPanel>
 
 
             <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="2">
-                <Button x:Name="BackButton" Click="Back_Click" Style="{StaticResource BeautyIconButton}" ToolTipService.ToolTip="Atrás">
+                <Button x:Name="BackButton" Click="Back_Click" Style="{StaticResource BeautyIconButton}" ToolTipService.ToolTip="{local:T En='Back', Es='Atrás'}">
                     <FontIcon FontSize="14" Glyph="&#xE72B;" />
                 </Button>
-                <Button x:Name="ForwardButton" Click="Forward_Click" Style="{StaticResource BeautyIconButton}" ToolTipService.ToolTip="Adelante">
+                <Button x:Name="ForwardButton" Click="Forward_Click" Style="{StaticResource BeautyIconButton}" ToolTipService.ToolTip="{local:T En='Forward', Es='Adelante'}">
                     <FontIcon FontSize="14" Glyph="&#xE72A;" />
                 </Button>
-                <Button Click="Reload_Click" Style="{StaticResource BeautyIconButton}" ToolTipService.ToolTip="Volver a cargar">
+                <Button Click="Reload_Click" Style="{StaticResource BeautyIconButton}" ToolTipService.ToolTip="{local:T En='Reload', Es='Volver a cargar'}">
                     <FontIcon FontSize="14" Glyph="&#xE72C;" />
                 </Button>
             </StackPanel>
         </Grid>
 
-        <!-- ===== URL corta (hover unificado en toda la cápsula) ===== -->
         <Grid
             x:Name="UrlBarContainer"
             Grid.Row="1"
@@ -85,7 +86,7 @@
                 Foreground="{StaticResource BeautyTextBrush}"
                 HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Left"
-                ToolTipService.ToolTip="Buscar o escribir una URL (Ctrl+L)">
+                ToolTipService.ToolTip="{local:T En='Search or type a URL (Ctrl+L)', Es='Buscar o escribir una URL (Ctrl+L)'}">
                 <Button.Resources>
                     <SolidColorBrush x:Key="ButtonBackground" Color="Transparent" />
                     <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="Transparent" />
@@ -100,7 +101,7 @@
                     Padding="0"
                     Click="CopyLink_Click"
                     Style="{StaticResource BeautyIconButton}"
-                    ToolTipService.ToolTip="Copiar enlace">
+                    ToolTipService.ToolTip="{local:T En='Copy link', Es='Copiar enlace'}">
                     <Button.Resources>
                         <SolidColorBrush x:Key="ButtonBackground" Color="Transparent" />
                         <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#14000000" />
@@ -114,7 +115,7 @@
                     Height="28"
                     Padding="0"
                     Style="{StaticResource BeautyIconButton}"
-                    ToolTipService.ToolTip="Ajustes del sitio">
+                    ToolTipService.ToolTip="{local:T En='Site settings', Es='Ajustes del sitio'}">
                     <Button.Resources>
                         <SolidColorBrush x:Key="ButtonBackground" Color="Transparent" />
                         <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#14000000" />
@@ -143,7 +144,37 @@
                                         <FontIcon FontSize="14" Glyph="&#xE710;" />
                                     </Button>
                                 </Grid>
-                                <HyperlinkButton Padding="0" Click="ZoomReset_Click" Content="Restablecer" />
+                                <HyperlinkButton Padding="0" Click="ZoomReset_Click" Content="{local:T En='Reset', Es='Restablecer'}" />
+                                <Rectangle Height="1" Fill="{StaticResource BeautyDividerBrush}" />
+                                <Button
+                                    x:Name="SiteBlockerRow"
+                                    MinHeight="44"
+                                    Margin="-8,0"
+                                    Padding="8,6"
+                                    Click="SiteBlocker_Click"
+                                    Style="{StaticResource BeautyListRowButton}">
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon x:Name="SiteBlockerIcon" FontSize="15" Glyph="&#xEA18;" />
+                                        <StackPanel Grid.Column="1" Spacing="1">
+                                            <TextBlock FontSize="13" Text="{local:T En='Ad blocker', Es='Bloqueador de anuncios'}" />
+                                            <TextBlock
+                                                x:Name="SiteBlockerHint"
+                                                FontSize="11"
+                                                Foreground="{StaticResource BeautyTextSecondaryBrush}" />
+                                        </StackPanel>
+                                        <TextBlock
+                                            x:Name="SiteBlockerState"
+                                            Grid.Column="2"
+                                            VerticalAlignment="Center"
+                                            FontSize="12"
+                                            FontWeight="SemiBold" />
+                                    </Grid>
+                                </Button>
                             </StackPanel>
                         </Flyout>
                     </Button.Flyout>
@@ -151,22 +182,37 @@
             </StackPanel>
         </Grid>
 
-        <!-- ===== Favoritos: cuadrados con el favicon, tres por fila (se arman en Sidebar.xaml.cs) ===== -->
+        <!-- Favorites: icon tiles, three per row (built in Sidebar.xaml.cs). -->
         <Grid
             x:Name="FavoritesGrid"
             Grid.Row="2"
             Margin="0,4,0,2"
             ColumnSpacing="8"
             RowSpacing="8" />
+        <!-- The favorite being dragged floats here, leaving its gap in the grid. -->
+        <Canvas
+            x:Name="FavoritesDragLayer"
+            Grid.Row="2"
+            Margin="0,4,0,2"
+            IsHitTestVisible="False" />
 
-        <!-- ===== Space ===== -->
-        <TextBlock
-            x:Name="SpaceName"
+        <StackPanel
             Grid.Row="3"
             Margin="8,4,0,0"
-            FontSize="13"
-            FontWeight="SemiBold"
-            Foreground="{StaticResource BeautyTextSecondaryBrush}" />
+            Orientation="Horizontal"
+            Spacing="8">
+            <FontIcon
+                x:Name="SpaceIcon"
+                VerticalAlignment="Center"
+                FontSize="15"
+                Foreground="{StaticResource BeautyTextSecondaryBrush}" />
+            <TextBlock
+                x:Name="SpaceName"
+                VerticalAlignment="Center"
+                FontSize="13"
+                FontWeight="SemiBold"
+                Foreground="{StaticResource BeautyTextSecondaryBrush}" />
+        </StackPanel>
 
         <Grid Grid.Row="4" Margin="4,0,0,0" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
@@ -179,8 +225,8 @@
                 Padding="4,0"
                 Click="Clear_Click"
                 Foreground="{StaticResource BeautyTextSecondaryBrush}"
-                ToolTipService.ToolTip="Cerrar las demás pestañas de este space">
-                <TextBlock FontSize="11" Text="Limpiar" />
+                ToolTipService.ToolTip="{local:T En='Close the other tabs in this space', Es='Cerrar las demás pestañas de este space'}">
+                <TextBlock FontSize="11" Text="{local:T En='Clear', Es='Limpiar'}" />
             </HyperlinkButton>
         </Grid>
 
@@ -190,19 +236,18 @@
             Style="{StaticResource BeautyRowButton}">
             <StackPanel Orientation="Horizontal" Spacing="10">
                 <FontIcon FontSize="13" Glyph="&#xE710;" />
-                <TextBlock Text="Nueva pestaña" />
+                <TextBlock Text="{local:T En='New tab', Es='Nueva pestaña'}" />
             </StackPanel>
         </Button>
 
-        <!-- ===== Pestañas ===== -->
-        <!-- Detrás de la lista: la tarjeta de la pestaña activa, que se desliza (Sidebar.TabIndicator.cs). -->
+        <!-- Behind the list: the active tab's card, which slides (Sidebar.TabIndicator.cs). -->
         <Grid
             x:Name="TabIndicatorHost"
             Grid.Row="6"
             Margin="-4,0"
             IsHitTestVisible="False">
             <Grid x:Name="TabIndicator" Margin="4,0" VerticalAlignment="Top">
-                <!-- "sombra": un borde apenas más oscuro que asoma 1px por debajo -->
+                <!-- The shadow: a slightly darker edge peeking 1px below. -->
                 <Border
                     Margin="0,0,0,-1"
                     Background="#0D000000"
@@ -235,6 +280,8 @@
                         ColumnSpacing="10"
                         PointerEntered="TabItem_PointerEntered"
                         PointerExited="TabItem_PointerExited"
+                        PointerPressed="TabItem_PointerPressed"
+                        PointerReleased="TabItem_PointerReleased"
                         RightTapped="TabItem_RightTapped">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="16" />
@@ -259,7 +306,7 @@
                             Click="CloseTab_Click"
                             Opacity="0"
                             Style="{StaticResource BeautyTabCloseButton}"
-                            ToolTipService.ToolTip="Cerrar pestaña (Ctrl+W)">
+                            ToolTipService.ToolTip="{local:T En='Close tab (Ctrl+W)', Es='Cerrar pestaña (Ctrl+W)'}">
                             <FontIcon FontSize="8" Glyph="&#xE711;" />
                         </Button>
                     </Grid>
@@ -267,15 +314,17 @@
             </ListView.ItemTemplate>
         </ListView>
 
-        <!-- ===== Biblioteca + spaces ===== -->
-        <Grid Grid.Row="7" Height="36">
+        <!-- Now playing: shows up by itself when a tab plays music or video. -->
+        <controls:MediaCard x:Name="NowPlaying" Grid.Row="7" Margin="0,4,0,2" />
+
+        <Grid Grid.Row="8" Height="40">
             <Button
                 x:Name="LibraryButton"
                 HorizontalAlignment="Left"
                 Click="Downloads_Click"
                 RenderTransformOrigin="0.5,0.5"
                 Style="{StaticResource BeautyIconButton}"
-                ToolTipService.ToolTip="Descargas">
+                ToolTipService.ToolTip="{local:T En='Downloads (Ctrl+J)', Es='Descargas (Ctrl+J)'}">
                 <Button.RenderTransform>
                     <ScaleTransform x:Name="LibraryScale" />
                 </Button.RenderTransform>
@@ -287,13 +336,13 @@
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Orientation="Horizontal"
-                Spacing="2" />
+                Spacing="4" />
 
             <Button
                 HorizontalAlignment="Right"
                 Click="AddSpace_Click"
                 Style="{StaticResource BeautyIconButton}"
-                ToolTipService.ToolTip="Nuevo space">
+                ToolTipService.ToolTip="{local:T En='New space', Es='Nuevo space'}">
                 <FontIcon FontSize="14" Glyph="&#xE710;" />
             </Button>
         </Grid>

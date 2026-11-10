@@ -1,26 +1,41 @@
 using BeautyBrowser.Shell;
+using BeautyKit;
+using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
+using Windows.UI;
 
 namespace BeautyBrowser.Controls;
 
 /// <summary>
-/// Espacios (sección de la biblioteca): una fila por space con su cantidad de pestañas.
-/// Clic = ir a ese space (se ve en la página de la derecha). Al pasar el mouse: lápiz (renombrar en la misma fila) y tacho
-/// (primer toque avisa, segundo borra). Nada de diálogos de Windows.
+/// Spaces in the library. On top, while creating one: name and icon (Windows icons, not emojis). Below, every space as
+/// a card: click to switch; on hover, change icon (the grid opens inside the card), rename and delete (the first tap
+/// asks, the second deletes). The cards are custom controls with smooth transitions, since Windows buttons swap their
+/// background abruptly on hover and flicker.
 /// </summary>
 public sealed partial class SpacesPanel : UserControl
 {
     private const int ConfirmMs = 4000;
+    private const int IconColumns = 6;
+    private static readonly TimeSpan HoverFade = TimeSpan.FromMilliseconds(140);
+
+    private static readonly Color Transparent = Colors.Transparent;
+    private static readonly Color HoverWhite = Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF);
+    private static readonly Color Ink = Color.FromArgb(0xFF, 0x1F, 0x1F, 0x24);
+    private static readonly Color SoftFill = Color.FromArgb(0x0E, 0x00, 0x00, 0x00);
+    private static readonly Color SoftFillHover = Color.FromArgb(0x1A, 0x00, 0x00, 0x00);
 
     private BrowserShell? _shell;
     private Space? _editing;
+    private Space? _pickingIcon;
     private Space? _confirmingDelete;
     private long _confirmUntil;
+    private string _composerIcon = SpaceIcons.Default;
 
     public SpacesPanel()
     {
@@ -39,25 +54,134 @@ public sealed partial class SpacesPanel : UserControl
     public void Refresh()
     {
         if (_shell is null) return;
+        var count = _shell.Spaces.Count;
+        Summary.Text = count == 1 ? L.T("1 space · each keeps its own tabs", "1 space · cada uno guarda sus pestañas") : L.T($"{count} spaces · each keeps its own tabs", $"{count} spaces · cada uno guarda sus pestañas");
         Rows.Children.Clear();
-        foreach (var space in _shell.Spaces) Rows.Children.Add(BuildRow(space));
+        foreach (var space in _shell.Spaces) Rows.Children.Add(BuildCard(space));
     }
 
-    private FrameworkElement BuildRow(Space space)
+
+    /// <summary>Opens the new space form (name and icon) above the existing spaces.</summary>
+    public void StartNewSpace()
+    {
+        if (_shell is null) return;
+        _editing = null;
+        _pickingIcon = null;
+        _composerIcon = SpaceIcons.FirstUnused(_shell.Spaces);
+        ComposerName.Text = "";
+        RefreshComposerIcons();
+        Composer.Visibility = Visibility.Visible;
+        Refresh();
+        DispatcherQueue.TryEnqueue(() => ComposerName.Focus(FocusState.Programmatic));
+    }
+
+    private void CloseComposer() => Composer.Visibility = Visibility.Collapsed;
+
+    private void RefreshComposerIcons()
+    {
+        ComposerIcon.Glyph = _composerIcon;
+        FillIconGrid(ComposerIcons, _composerIcon, glyph =>
+        {
+            _composerIcon = glyph;
+            RefreshComposerIcons();
+        });
+    }
+
+    private void CreateSpace()
+    {
+        if (_shell is null) return;
+        _shell.AddSpace(ComposerName.Text, _composerIcon);
+        CloseComposer();
+        Refresh();
+    }
+
+    private void NewSpace_Click(object sender, RoutedEventArgs e)
+    {
+        if (Composer.Visibility == Visibility.Visible) CloseComposer();
+        else StartNewSpace();
+    }
+
+    private void CreateSpace_Click(object sender, RoutedEventArgs e) => CreateSpace();
+    private void CancelNew_Click(object sender, RoutedEventArgs e) => CloseComposer();
+
+    private void ComposerName_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter) { e.Handled = true; CreateSpace(); }
+        else if (e.Key == VirtualKey.Escape) { e.Handled = true; CloseComposer(); }
+    }
+
+
+    private static void FillIconGrid(Grid grid, string selected, Action<string> pick)
+    {
+        grid.Children.Clear();
+        grid.ColumnSpacing = 6;
+        grid.RowSpacing = 6;
+        if (grid.ColumnDefinitions.Count != IconColumns)
+        {
+            grid.ColumnDefinitions.Clear();
+            for (var i = 0; i < IconColumns; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
+        }
+        var rows = (SpaceIcons.All.Length + IconColumns - 1) / IconColumns;
+        grid.RowDefinitions.Clear();
+        for (var i = 0; i < rows; i++) grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
+
+        for (var i = 0; i < SpaceIcons.All.Length; i++)
+        {
+            var (glyph, name) = SpaceIcons.All[i];
+            var isSelected = glyph == selected;
+            // Selected: the same dark square with a white icon the space wears; the rest are soft.
+            var cell = new Border
+            {
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(isSelected ? Ink : SoftFill),
+                BackgroundTransition = new BrushTransition { Duration = HoverFade },
+                Child = new FontIcon
+                {
+                    Glyph = glyph,
+                    FontSize = 16,
+                    Foreground = isSelected ? new SolidColorBrush(Colors.White) : Brush("BeautyTextBrush"),
+                },
+            };
+            if (!isSelected) Hover(cell, SoftFill, SoftFillHover);
+            ToolTipService.SetToolTip(cell, name);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cell, name);
+            cell.Tapped += (_, e) => { e.Handled = true; pick(glyph); };
+            Grid.SetRow(cell, i / IconColumns);
+            Grid.SetColumn(cell, i % IconColumns);
+            grid.Children.Add(cell);
+        }
+    }
+
+    /// <summary>A background that changes smoothly on hover (BackgroundTransition).</summary>
+    private static void Hover(Border element, Color normal, Color hover)
+    {
+        element.PointerEntered += (_, _) => element.Background = new SolidColorBrush(hover);
+        element.PointerExited += (_, _) => element.Background = new SolidColorBrush(normal);
+    }
+
+
+    private FrameworkElement BuildCard(Space space)
     {
         var shell = _shell!;
         var current = space == shell.CurrentSpace;
         var editing = space == _editing;
+        var picking = space == _pickingIcon;
         var confirming = space == _confirmingDelete && Environment.TickCount64 < _confirmUntil;
 
-        // Marca del space actual: un punto lleno; los demás, un punto suave.
-        var dot = new Border
+        // Icon: a dark square with a white glyph for the current space; soft for the rest.
+        var icon = new Border
         {
-            Width = 8,
-            Height = 8,
-            CornerRadius = new CornerRadius(4),
+            Width = 40,
+            Height = 40,
+            CornerRadius = new CornerRadius(10),
             VerticalAlignment = VerticalAlignment.Center,
-            Background = Brush(current ? "BeautyTextBrush" : "BeautyDividerBrush"),
+            Background = new SolidColorBrush(current ? Ink : SoftFill),
+            Child = new FontIcon
+            {
+                Glyph = space.Icon,
+                FontSize = 17,
+                Foreground = current ? new SolidColorBrush(Colors.White) : Brush("BeautyTextBrush"),
+            },
         };
 
         FrameworkElement title;
@@ -66,12 +190,11 @@ public sealed partial class SpacesPanel : UserControl
             var box = new TextBox
             {
                 Text = space.Name,
-                FontSize = 13,
+                FontSize = 14,
                 Padding = new Thickness(0, 4, 0, 4),
                 VerticalAlignment = VerticalAlignment.Center,
                 IsSpellCheckEnabled = false,
             };
-            box.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Theme/BeautySurface.xaml") });
             box.Loaded += (_, _) => { box.Focus(FocusState.Programmatic); box.SelectAll(); };
             box.KeyDown += (_, e) =>
             {
@@ -87,23 +210,24 @@ public sealed partial class SpacesPanel : UserControl
             title = new StackPanel
             {
                 VerticalAlignment = VerticalAlignment.Center,
-                Spacing = 1,
+                Spacing = 2,
                 Children =
                 {
                     new TextBlock
                     {
                         Text = space.Name,
-                        FontSize = 13,
-                        FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal,
+                        FontSize = 14,
+                        FontWeight = FontWeights.SemiBold,
                         Foreground = Brush("BeautyTextBrush"),
                         TextTrimming = TextTrimming.CharacterEllipsis,
                         MaxLines = 1,
                     },
                     new TextBlock
                     {
-                        Text = confirming ? "Tocá el tacho otra vez para borrarlo"
-                            : count == 1 ? "1 pestaña" : $"{count} pestañas",
-                        FontSize = 11,
+                        Text = confirming ? L.T("Tap the trash can again to delete it", "Tocá el tacho otra vez para borrarlo")
+                            : count == 0 ? L.T("No tabs", "Sin pestañas")
+                            : count == 1 ? L.T("1 tab", "1 pestaña") : L.T($"{count} tabs", $"{count} pestañas"),
+                        FontSize = 12,
                         Foreground = Brush(confirming ? "BeautyDangerBrush" : "BeautyTextSecondaryBrush"),
                         TextTrimming = TextTrimming.CharacterEllipsis,
                         MaxLines = 1,
@@ -113,45 +237,100 @@ public sealed partial class SpacesPanel : UserControl
         }
         Grid.SetColumn(title, 1);
 
-        // Acciones: aparecen al pasar el mouse (o quedan visibles mientras se confirma el borrado).
-        var rename = SmallButton("", "Renombrar", () => StartEditing(space));
-        var delete = SmallButton("", "Borrar space", () => ConfirmDelete(space));
+        // On the right, "Current" at rest; on hover the actions cross-fade in.
+        var changeIcon = SmallButton("", L.T("Change icon", "Cambiar ícono"), () => TogglePickingIcon(space));
+        var rename = SmallButton("", L.T("Rename", "Renombrar"), () => StartEditing(space));
+        var delete = SmallButton("", L.T("Delete space", "Borrar space"), () => ConfirmDelete(space));
         delete.Visibility = shell.Spaces.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         if (confirming) delete.Foreground = Brush("BeautyDangerBrush");
+        var pinnedActions = confirming || picking || editing;
         var actions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 2,
-            Opacity = confirming ? 1 : 0,
-            Children = { rename, delete },
+            Spacing = 0,
+            VerticalAlignment = VerticalAlignment.Center,
+            Opacity = pinnedActions ? 1 : 0,
+            OpacityTransition = new ScalarTransition { Duration = HoverFade },
+            Children = { changeIcon, rename, delete },
         };
-        Grid.SetColumn(actions, 2);
+        var badge = new Border
+        {
+            Padding = new Thickness(8, 2, 8, 3),
+            CornerRadius = new CornerRadius(6),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Background = new SolidColorBrush(SoftFill),
+            Opacity = current && !pinnedActions ? 1 : 0,
+            OpacityTransition = new ScalarTransition { Duration = HoverFade },
+            IsHitTestVisible = false,
+            Child = new TextBlock { Text = L.T("Current", "Actual"), FontSize = 11, Foreground = Brush("BeautyTextSecondaryBrush") },
+        };
+        var right = new Grid { Children = { badge, actions } };
+        Grid.SetColumn(right, 2);
 
-        var row = new Button
+        var row = new Grid
         {
-            Style = (Style)Application.Current.Resources["BeautyListRowButton"],
-            MinHeight = 50,
-            Padding = new Thickness(12, 6, 6, 6),
-            Background = current ? Brush("BeautyCardBrush") : null,
-            Content = new Grid
+            ColumnSpacing = 12,
+            ColumnDefinitions =
             {
-                ColumnSpacing = 12,
-                ColumnDefinitions =
-                {
-                    new ColumnDefinition { Width = GridLength.Auto },
-                    new ColumnDefinition(),
-                    new ColumnDefinition { Width = GridLength.Auto },
-                },
-                Children = { dot, title, actions },
+                new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition(),
+                new ColumnDefinition { Width = GridLength.Auto },
             },
+            Children = { icon, title, right },
         };
-        if (!editing)
+
+        var content = new StackPanel { Spacing = 12, Children = { row } };
+        if (picking)
         {
-            row.Click += (_, _) => shell.SwitchSpace(space); // la página de la derecha muestra ese space
+            var grid = new Grid();
+            FillIconGrid(grid, space.Icon, glyph =>
+            {
+                _pickingIcon = null;
+                shell.SetSpaceIcon(space, glyph); // raises SpaceRenamed and the list rebuilds
+                Refresh();
+            });
+            content.Children.Add(grid);
         }
-        row.PointerEntered += (_, _) => actions.Opacity = 1;
-        row.PointerExited += (_, _) => { if (space != _confirmingDelete) actions.Opacity = 0; };
-        return row;
+
+        // The card: white for the current space; the rest appear on hover.
+        var restColor = current ? Colors.White : Transparent;
+        var card = new Border
+        {
+            Padding = new Thickness(10),
+            CornerRadius = new CornerRadius(12),
+            Background = new SolidColorBrush(picking || editing ? Colors.White : restColor),
+            BackgroundTransition = new BrushTransition { Duration = HoverFade },
+            BorderBrush = current || picking || editing ? Brush("BeautyInsetBorderBrush") : new SolidColorBrush(Transparent),
+            BorderThickness = new Thickness(1),
+            Child = content,
+        };
+        card.PointerEntered += (_, _) =>
+        {
+            if (!current && !picking && !editing) card.Background = new SolidColorBrush(HoverWhite);
+            actions.Opacity = 1;
+            badge.Opacity = 0;
+        };
+        card.PointerExited += (_, _) =>
+        {
+            if (!current && !picking && !editing) card.Background = new SolidColorBrush(restColor);
+            if (space == _confirmingDelete || space == _pickingIcon || space == _editing) return;
+            actions.Opacity = 0;
+            badge.Opacity = current ? 1 : 0;
+        };
+        card.Tapped += (_, e) =>
+        {
+            if (editing || IsInsideButton(e.OriginalSource as DependencyObject, card)) return;
+            shell.SwitchSpace(space); // the page on the right shows that space
+        };
+        return card;
+    }
+
+    private static bool IsInsideButton(DependencyObject? source, DependencyObject stop)
+    {
+        for (var node = source; node is not null && node != stop; node = VisualTreeHelper.GetParent(node))
+            if (node is ButtonBase or TextBox) return true;
+        return false;
     }
 
     private Button SmallButton(string glyph, string tooltip, Action action)
@@ -159,23 +338,31 @@ public sealed partial class SpacesPanel : UserControl
         var button = new Button
         {
             Style = (Style)Application.Current.Resources["BeautyIconButton"],
-            Width = 28,
-            Height = 28,
+            Width = 30,
+            Height = 30,
             Padding = new Thickness(0),
             Foreground = Brush("BeautyTextSecondaryBrush"),
             UseSystemFocusVisuals = false,
-            Content = new FontIcon { Glyph = glyph, FontSize = 12 },
+            Content = new FontIcon { Glyph = glyph, FontSize = 13 },
         };
         ToolTipService.SetToolTip(button, tooltip);
-        button.Click += (_, e) => action();
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tooltip);
+        button.Click += (_, _) => action();
         return button;
     }
 
-    // ===== Renombrar en la misma fila =====
+    private void TogglePickingIcon(Space space)
+    {
+        _pickingIcon = _pickingIcon == space ? null : space;
+        _editing = null;
+        Refresh();
+    }
+
 
     private void StartEditing(Space space)
     {
         _editing = space;
+        _pickingIcon = null;
         Refresh();
     }
 
@@ -187,7 +374,6 @@ public sealed partial class SpacesPanel : UserControl
         Refresh();
     }
 
-    // ===== Borrar: primer toque avisa, segundo borra =====
 
     private async void ConfirmDelete(Space space)
     {
@@ -195,6 +381,7 @@ public sealed partial class SpacesPanel : UserControl
         if (_confirmingDelete == space && now < _confirmUntil)
         {
             _confirmingDelete = null;
+            if (_pickingIcon == space) _pickingIcon = null;
             _shell?.RemoveSpace(space);
             Refresh();
             return;
@@ -209,13 +396,6 @@ public sealed partial class SpacesPanel : UserControl
             _confirmingDelete = null;
             Refresh();
         }
-    }
-
-    private void NewSpace_Click(object sender, RoutedEventArgs e)
-    {
-        if (_shell is null) return;
-        _shell.AddSpace();
-        StartEditing(_shell.CurrentSpace); // recién creado: ponerle nombre directo
     }
 
     private static Brush Brush(string key) => (Brush)Application.Current.Resources[key];

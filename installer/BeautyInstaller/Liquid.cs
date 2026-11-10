@@ -1,5 +1,5 @@
 #nullable disable
-// Copiado de BeautyScreenshot (setup/Liquid.cs): el mismo fondo líquido de Beauty Shell.
+// From Beauty Screenshot (setup/Liquid.cs): the same liquid background as Beauty Shell.
 using System;
 using System.Windows;
 using System.Windows.Media;

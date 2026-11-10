@@ -6,10 +6,7 @@ using Microsoft.UI.Xaml.Media;
 
 namespace BeautyBrowser;
 
-/// <summary>
-/// Divisor vertical arrastrable (entre la página y DevTools). Muestra el cursor ↔ y avisa cuánto
-/// se movió el mouse en DIPs mientras se arrastra.
-/// </summary>
+/// <summary>Draggable vertical splitter between the page and DevTools; reports the drag delta in DIPs.</summary>
 public sealed partial class ResizeHandle : Grid
 {
     private double? _lastX;
@@ -17,7 +14,7 @@ public sealed partial class ResizeHandle : Grid
     public ResizeHandle()
     {
         Width = 8;
-        Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent); // que reciba el mouse
+        Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent); // hit-testable
         ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
 
         PointerPressed += (_, e) =>
@@ -37,6 +34,5 @@ public sealed partial class ResizeHandle : Grid
         PointerCaptureLost += (_, _) => _lastX = null;
     }
 
-    /// <summary>Desplazamiento horizontal (DIPs) desde el último movimiento.</summary>
     public event EventHandler<double>? Dragged;
 }

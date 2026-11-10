@@ -6,8 +6,8 @@ using Windows.Storage;
 
 namespace BeautyKit;
 
-// Arrastrar desde otras apps (archivos del Explorador, links, texto) hacia la página.
-// El arrastre que empieza DENTRO de la página lo resuelve BrowserTab (StartDragging).
+// Drops from other apps (Explorer files, links, text). Drags that start inside the page go through
+// BrowserTab.StartDragging.
 public sealed partial class BrowserView
 {
     private bool _externalDrag;
@@ -98,7 +98,7 @@ public sealed partial class BrowserView
         return null;
     }
 
-    // Si CEF todavía no respondió (None), mostramos "copiar": la página decide al soltar.
+    // CEF answers None until the page has handled dragover; show Copy and let the page decide on drop.
     private static DataPackageOperation ToDataPackageOperation(DragOperationsMask operation) =>
         operation.HasFlag(DragOperationsMask.Move) ? DataPackageOperation.Move
         : operation.HasFlag(DragOperationsMask.Link) && !operation.HasFlag(DragOperationsMask.Copy) ? DataPackageOperation.Link

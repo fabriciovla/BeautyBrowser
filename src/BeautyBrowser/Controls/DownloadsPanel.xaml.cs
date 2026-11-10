@@ -7,7 +7,6 @@ using Microsoft.UI.Xaml.Input;
 
 namespace BeautyBrowser.Controls;
 
-/// <summary>Descargas recientes (sección de la biblioteca).</summary>
 public sealed partial class DownloadsPanel : UserControl
 {
     private readonly DownloadsService _downloads;
@@ -32,7 +31,7 @@ public sealed partial class DownloadsPanel : UserControl
 
     private void Item_Click(object sender, RoutedEventArgs e)
     {
-        // Tag = la descarga: ItemsRepeater con x:Bind no carga DataContext.
+        // The download goes in Tag: ItemsRepeater with x:Bind does not set DataContext.
         if ((sender as FrameworkElement)?.Tag is DownloadEntry { IsComplete: true } entry) OpenFile(entry.FullPath);
     }
 
@@ -41,11 +40,11 @@ public sealed partial class DownloadsPanel : UserControl
         if ((sender as FrameworkElement)?.Tag is not DownloadEntry entry) return;
 
         var menu = new MenuFlyout();
-        var open = new MenuFlyoutItem { Text = "Abrir", IsEnabled = entry.IsComplete };
+        var open = new MenuFlyoutItem { Text = L.T("Open", "Abrir"), IsEnabled = entry.IsComplete };
         open.Click += (_, _) => OpenFile(entry.FullPath);
-        var show = new MenuFlyoutItem { Text = "Mostrar en la carpeta" };
+        var show = new MenuFlyoutItem { Text = L.T("Show in folder", "Mostrar en la carpeta") };
         show.Click += (_, _) => ShowInFolder(entry.FullPath);
-        var remove = new MenuFlyoutItem { Text = "Quitar de la lista" };
+        var remove = new MenuFlyoutItem { Text = L.T("Remove from list", "Quitar de la lista") };
         remove.Click += (_, _) => { _downloads.Items.Remove(entry); _downloads.Save(); };
 
         menu.Items.Add(open);
@@ -75,7 +74,7 @@ public sealed partial class DownloadsPanel : UserControl
         }
         catch
         {
-            // Archivo borrado o sin programa asociado: no hay nada útil que hacer.
+            // Deleted file or no associated program: nothing useful to do.
         }
     }
 }

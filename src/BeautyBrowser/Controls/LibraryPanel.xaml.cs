@@ -2,6 +2,7 @@ using System.Numerics;
 using BeautyBrowser.Shell;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
@@ -9,11 +10,11 @@ using Windows.System;
 
 namespace BeautyBrowser.Controls;
 
-public enum LibrarySection { History, Downloads, Settings, Spaces }
+public enum LibrarySection { History, Downloads, Settings, Spaces, Extensions }
 
 /// <summary>
-/// La biblioteca: riel de secciones (descargas, espacios, historial y ajustes) y la lista de la
-/// sección, pegados al borde izquierdo. La página sigue abierta a la derecha. Todo con controles propios.
+/// The library: a section rail (downloads, spaces, history, extensions and settings) and the section's list, docked to
+/// the left edge while the page stays open on the right.
 /// </summary>
 public sealed partial class LibraryPanel : UserControl
 {
@@ -24,40 +25,47 @@ public sealed partial class LibraryPanel : UserControl
         InitializeComponent();
         RailPill.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(220) };
         RailPill.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(150) };
-        Loaded += (_, _) => Select(Section, animate: false); // ya medido: ubicar la tarjeta del riel
+        Loaded += (_, _) => Select(Section, animate: false); // measured by now: place the rail card
     }
 
-    /// <summary>El usuario quiere cerrar la biblioteca (flecha o Esc).</summary>
+    /// <summary>The user wants to close the library (arrow or Esc).</summary>
     public event EventHandler? CloseRequested;
 
     public LibrarySection Section { get; private set; } = LibrarySection.History;
 
-    /// <summary>Destino de la animación de descarga cuando la biblioteca está abierta.</summary>
+    /// <summary>Where the download animation lands while the library is open.</summary>
     public FrameworkElement DownloadsTarget => DownloadsTab;
 
     public void Attach(BrowserShell shell)
     {
         _shell = shell;
         HistoryView.Attach(shell.History);
-        // Lo que elijas se abre en la página de la derecha; la biblioteca queda abierta.
+        // Whatever is picked opens in the page on the right; the library stays open.
         HistoryView.UrlSelected += (_, url) => _shell?.Open(url, inNewTab: false);
         DownloadsHost.Children.Add(new DownloadsPanel(shell.Downloads));
         SpacesView.Attach(shell);
         SettingsView.Attach(shell);
+        ExtensionsView.Attach(shell);
     }
 
-    /// <summary>Muestra la sección pedida (se llama al abrir la biblioteca).</summary>
     public void Show(LibrarySection section)
     {
-        if (section == LibrarySection.Spaces) SpacesView.Refresh(); // cantidad de pestañas al día
+        if (section == LibrarySection.Spaces) SpacesView.Refresh(); // keep tab counts current
         Select(section, animate: IsLoaded && Section != section);
         if (section == LibrarySection.History)
-            DispatcherQueue.TryEnqueue(() => HistoryView.FocusSearch()); // se puede escribir directo para buscar
+            DispatcherQueue.TryEnqueue(() => HistoryView.FocusSearch()); // typing searches right away
         else
             Focus(FocusState.Programmatic);
     }
 
-    /// <summary>"Rebote" del botón de descargas cuando llega una.</summary>
+    /// <summary>Spaces, with the new space form open above the existing ones.</summary>
+    public void StartNewSpace()
+    {
+        Show(LibrarySection.Spaces);
+        SpacesView.StartNewSpace();
+    }
+
+    /// <summary>Bounce of the downloads button when a download arrives.</summary>
     public void PlayDownloadsBounce()
     {
         DownloadsIcon.Foreground = Brush("BeautyAccentBrush");
@@ -71,12 +79,14 @@ public sealed partial class LibraryPanel : UserControl
     {
         Section = section;
 
-        // La tarjeta blanca se desliza hasta la sección del riel; Ajustes (abajo) se marca con su propio fondo.
+        // The white card slides to the rail's section.
         var railTab = section switch
         {
             LibrarySection.Downloads => DownloadsTab,
             LibrarySection.Spaces => SpacesTab,
             LibrarySection.History => HistoryTab,
+            LibrarySection.Extensions => ExtensionsTab,
+            LibrarySection.Settings => SettingsTab,
             _ => null,
         };
         if (railTab is not null && railTab.ActualHeight > 0)
@@ -89,32 +99,48 @@ public sealed partial class LibraryPanel : UserControl
         }
         RailPill.Opacity = railTab is null ? 0 : 1;
 
-        foreach (var tab in new[] { DownloadsTab, SpacesTab, HistoryTab })
+        foreach (var tab in new[] { DownloadsTab, SpacesTab, HistoryTab, ExtensionsTab, SettingsTab })
             tab.Foreground = Brush(tab == railTab ? "BeautyTextBrush" : "BeautyTextSecondaryBrush");
-        var settings = section == LibrarySection.Settings;
-        SettingsTab.Background = settings ? Brush("BeautyCardBrush") : null;
-        SettingsTab.Foreground = Brush(settings ? "BeautyTextBrush" : "BeautyTextSecondaryBrush");
 
-        // Solo se ve la lista de la sección elegida.
+        // Only the selected section's list is visible.
         var view = section switch
         {
             LibrarySection.Downloads => (FrameworkElement)DownloadsHost,
             LibrarySection.Spaces => SpacesView,
             LibrarySection.Settings => SettingsView,
+            LibrarySection.Extensions => ExtensionsView,
             _ => HistoryView,
         };
         foreach (var child in SectionHost.Children.OfType<FrameworkElement>())
             child.Visibility = child == view ? Visibility.Visible : Visibility.Collapsed;
+        DispatcherQueue.TryEnqueue(() => ScrollSnap.AttachAll(view)); // once its content is built
 
-        if (animate)
-        {
-            // Entrada suave del contenido: aparece y sube unos píxeles.
-            Motion.Animate("library-section", TimeSpan.FromMilliseconds(180), t =>
-            {
-                view.Opacity = t;
-                view.Translation = new Vector3(0, (float)Motion.Lerp(8, 0, t), 0);
-            });
-        }
+        if (animate) AnimateSectionIn(view);
+    }
+
+    /// <summary>
+    /// Soft entrance of the content: it fades in and rises a few pixels, animated on the composition thread so it never
+    /// stutters even when the new section has a lot to draw.
+    /// </summary>
+    private static void AnimateSectionIn(FrameworkElement view)
+    {
+        ElementCompositionPreview.SetIsTranslationEnabled(view, true);
+        var visual = ElementCompositionPreview.GetElementVisual(view);
+        var c = visual.Compositor;
+        var ease = c.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.9f), new Vector2(0.25f, 1f));
+        var duration = TimeSpan.FromMilliseconds(200);
+
+        var fade = c.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(0, 0);
+        fade.InsertKeyFrame(1, 1, ease);
+        fade.Duration = duration;
+        visual.StartAnimation("Opacity", fade);
+
+        var rise = c.CreateVector3KeyFrameAnimation();
+        rise.InsertKeyFrame(0, new Vector3(0, 10, 0));
+        rise.InsertKeyFrame(1, Vector3.Zero, ease);
+        rise.Duration = duration;
+        visual.StartAnimation("Translation", rise);
     }
 
     private void Rail_Click(object sender, RoutedEventArgs e)

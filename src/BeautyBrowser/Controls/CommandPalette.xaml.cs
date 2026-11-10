@@ -14,10 +14,10 @@ namespace BeautyBrowser.Controls;
 
 public enum PaletteMode
 {
-    /// <summary>Ctrl+T: lo que elijas se abre en una pestaña nueva.</summary>
+    /// <summary>Ctrl+T: whatever is picked opens in a new tab.</summary>
     NewTab,
 
-    /// <summary>Ctrl+L / clic en la URL: navega en la pestaña actual.</summary>
+    /// <summary>Ctrl+L or a click on the URL: navigates the current tab.</summary>
     Navigate,
 }
 
@@ -28,7 +28,7 @@ public sealed class PaletteResult
     public PaletteResultKind Kind { get; init; }
     public string Title { get; init; } = "";
     public string Subtitle { get; init; } = "";
-    public string Glyph { get; init; } = ""; // globo
+    public string Glyph { get; init; } = ""; // globe
     public ImageSource? Icon { get; init; }
     public string? Url { get; init; }
     public BrowserTab? Tab { get; init; }
@@ -38,8 +38,8 @@ public sealed class PaletteResult
 }
 
 /// <summary>
-/// El buscador central (Ctrl+T): lo que escribiste, el mejor sitio de tu historial, sugerencias
-/// de Google en vivo, pestañas abiertas e historial.
+/// The central search box (Ctrl+T): what was typed, the best match from history, live Google suggestions, open tabs
+/// and history.
 /// </summary>
 public sealed partial class CommandPalette : UserControl
 {
@@ -53,7 +53,7 @@ public sealed partial class CommandPalette : UserControl
     private PaletteMode _mode;
     private bool _userMovedSelection;
 
-    // Últimas sugerencias de Google (se reusan filtradas mientras llegan las nuevas: la lista no "salta").
+    // Latest Google suggestions, reused filtered while new ones arrive so the list does not jump.
     private IReadOnlyList<string> _suggestions = [];
     private CancellationTokenSource? _suggestionsRequest;
 
@@ -104,7 +104,6 @@ public sealed partial class CommandPalette : UserControl
         });
     }
 
-    // ===== Resultados =====
 
     private void Refresh()
     {
@@ -112,7 +111,7 @@ public sealed partial class CommandPalette : UserControl
         var query = Query.Text.Trim();
         var results = new List<PaletteResult>();
 
-        // 1) El mejor sitio de tu historial si su dirección empieza con lo que escribiste ("you" → youtube.com).
+        // 1) The best history site whose address starts with what was typed ("you" → youtube.com).
         var bestSite = query.Length > 0
             ? _shell.History.Search(query, 20).FirstOrDefault(h => HostStartsWith(h.Url, query))
             : null;
@@ -124,18 +123,18 @@ public sealed partial class CommandPalette : UserControl
                 Title = ShortUrl(bestSite.Url),
                 Subtitle = bestSite.Title,
                 Icon = IconFor(bestSite.FaviconUrl),
-                Url = new Uri(bestSite.Url).GetLeftPart(UriPartial.Authority), // esquema + host + puerto
+                Url = new Uri(bestSite.Url).GetLeftPart(UriPartial.Authority), // scheme + host + port
             });
         }
 
-        // 2) Lo que escribiste: ir al sitio o buscarlo.
+        // 2) What was typed: go to the site or search for it.
         if (query.Length > 0)
         {
             results.Add(LooksLikeUrl(query)
-                ? new PaletteResult { Kind = PaletteResultKind.Url, Title = query, Subtitle = "Ir al sitio", Glyph = "", Url = query }
-                : new PaletteResult { Kind = PaletteResultKind.Search, Title = query, Subtitle = $"Buscar con {_shell.Settings.SearchEngine}", Glyph = "", Url = query });
+                ? new PaletteResult { Kind = PaletteResultKind.Url, Title = query, Subtitle = L.T("Go to site", "Ir al sitio"), Glyph = "", Url = query }
+                : new PaletteResult { Kind = PaletteResultKind.Search, Title = query, Subtitle = L.T($"Search with {_shell.Settings.SearchEngine}", $"Buscar con {_shell.Settings.SearchEngine}"), Glyph = "", Url = query });
 
-            // 3) Sugerencias de Google (las últimas que llegaron, filtradas por lo que sigue coincidiendo).
+            // 3) Google suggestions: the latest that arrived, filtered by what still matches.
             foreach (var suggestion in _suggestions
                          .Where(s => s.StartsWith(query, StringComparison.OrdinalIgnoreCase) &&
                                      !s.Equals(query, StringComparison.OrdinalIgnoreCase))
@@ -145,7 +144,7 @@ public sealed partial class CommandPalette : UserControl
             }
         }
 
-        // 4) Pestañas abiertas que coinciden (o, sin texto, las del space actual).
+        // 4) Open tabs that match (or, without text, the current space's).
         var tabs = _shell.Spaces.SelectMany(s => s.Tabs)
             .Where(t => t != _shell.CurrentTab || _mode == PaletteMode.NewTab)
             .Where(t => query.Length == 0 || Matches(t.Title, t.Url, query))
@@ -162,7 +161,7 @@ public sealed partial class CommandPalette : UserControl
             });
         }
 
-        // 5) Historial (sin repetir lo que ya está abierto ni el mejor sitio).
+        // 5) History, without repeating open tabs or the best site.
         var openUrls = _shell.Spaces.SelectMany(s => s.Tabs).Select(t => t.Url).ToHashSet();
         var history = query.Length == 0 ? _shell.History.Recent(12) : _shell.History.Search(query, 12);
         foreach (var entry in history.Where(h => !openUrls.Contains(h.Url) && h != bestSite))
@@ -181,10 +180,7 @@ public sealed partial class CommandPalette : UserControl
         Show(results.Take(MaxResults).ToList());
     }
 
-    /// <summary>
-    /// Actualiza la lista EN EL LUGAR: solo cambia las filas distintas, así no parpadea ni se
-    /// rearma con cada letra.
-    /// </summary>
+    /// <summary>Updates the list in place, changing only the rows that differ, so it neither flickers nor rebuilds on every key.</summary>
     private void Show(List<PaletteResult> results)
     {
         var selected = _userMovedSelection ? Results.SelectedItem as PaletteResult : null;
@@ -207,7 +203,7 @@ public sealed partial class CommandPalette : UserControl
     private static bool SameRow(PaletteResult a, PaletteResult b) =>
         a.Kind == b.Kind && a.Title == b.Title && a.Subtitle == b.Subtitle && a.Url == b.Url && a.Tab == b.Tab;
 
-    /// <summary>Pide sugerencias a Google (con un pequeño respiro entre teclas) y refresca al llegar.</summary>
+    /// <summary>Asks Google for suggestions (with a short pause between keystrokes) and refreshes when they arrive.</summary>
     private async void RequestSuggestions(string query)
     {
         _suggestionsRequest?.Cancel();
@@ -217,11 +213,11 @@ public sealed partial class CommandPalette : UserControl
         try
         {
             await Task.Delay(60, request.Token);
-            var url = "https://suggestqueries.google.com/complete/search?client=firefox&hl=es&ie=utf-8&oe=utf-8&q=" +
+            var url = "https://suggestqueries.google.com/complete/search?client=firefox&hl=" + L.T("en", "es") + "&ie=utf-8&oe=utf-8&q=" +
                       Uri.EscapeDataString(query);
             var json = await Http.GetStringAsync(url, request.Token);
 
-            // Formato: ["consulta", ["sugerencia 1", "sugerencia 2", …]]
+            // Format: ["query", ["suggestion 1", "suggestion 2", …]]
             using var doc = JsonDocument.Parse(json);
             var list = doc.RootElement[1].EnumerateArray().Select(e => e.GetString() ?? "").Where(s => s.Length > 0).ToList();
 
@@ -231,7 +227,7 @@ public sealed partial class CommandPalette : UserControl
         }
         catch
         {
-            // Sin conexión o cancelada: seguimos con lo local.
+            // Offline or canceled: keep going with local results.
         }
     }
 
@@ -248,7 +244,6 @@ public sealed partial class CommandPalette : UserControl
         Close();
     }
 
-    // ===== Eventos =====
 
     private void Query_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -288,9 +283,8 @@ public sealed partial class CommandPalette : UserControl
 
     private void Backdrop_Tapped(object sender, TappedRoutedEventArgs e) => Close();
 
-    private void Card_Tapped(object sender, TappedRoutedEventArgs e) => e.Handled = true; // que no llegue al fondo
+    private void Card_Tapped(object sender, TappedRoutedEventArgs e) => e.Handled = true; // keep it from reaching the backdrop
 
-    // ===== Utilidades =====
 
     private static bool Matches(string title, string url, string query) =>
         query.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(term =>

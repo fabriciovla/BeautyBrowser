@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace BeautyBrowser.Services;
 
-/// <summary>Guarda y lee archivos JSON en %LOCALAPPDATA%\BeautyBrowser.</summary>
+/// <summary>Reads and writes JSON files in %LOCALAPPDATA%\BeautyBrowser.</summary>
 internal static class JsonStore
 {
     public static string Folder { get; } = Path.Combine(
@@ -20,7 +20,7 @@ internal static class JsonStore
         }
         catch
         {
-            return new T(); // archivo corrupto o de otra versión: empezamos de cero
+            return new T(); // corrupt or from another version: start over
         }
     }
 
@@ -32,11 +32,11 @@ internal static class JsonStore
             var path = Path.Combine(Folder, fileName);
             var temp = path + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(value, Options));
-            File.Move(temp, path, overwrite: true); // escritura atómica
+            File.Move(temp, path, overwrite: true); // atomic write
         }
         catch
         {
-            // No poder guardar no debe romper la navegación.
+            // Failing to save must never break browsing.
         }
     }
 }
