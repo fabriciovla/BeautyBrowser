@@ -84,38 +84,6 @@ public sealed partial class BrowserTab
     internal IBrowserHost? DevToolsHost() => Host();
 
 
-    // A drag from the page that became a system drag (see BrowserView.DragDrop): it can leave the window.
-    private bool _systemDrag;
-
-    /// <summary>
-    /// Set by the view showing the tab: turns a drag that starts in the page into a Windows drag, so it can be dropped
-    /// on the desktop, Explorer or another app, and Esc and the drag cursors work as in Chrome. False when it cannot
-    /// start one; the drag then stays inside the page.
-    /// </summary>
-    internal Func<IDragData, DragOperationsMask, bool>? SystemDragStarter { get; set; }
-
-    private bool StartDrag(DragOperationsMask allowed, IDragData data, int x, int y)
-    {
-        if (Host() is not null && SystemDragStarter is { } start && !_systemDrag)
-        {
-            _systemDrag = true;
-            _dragOperation = DragOperationsMask.None;
-            if (start(data.Clone(), allowed)) return true;
-            _systemDrag = false;
-        }
-        return BeginInternalDrag(allowed, data, x, y);
-    }
-
-    /// <summary>The system drag ended: dropped with that operation (None when cancelled or refused) at (x, y).</summary>
-    internal void EndSystemDrag(int x, int y, DragOperationsMask operation)
-    {
-        if (!_systemDrag) return;
-        _systemDrag = false;
-        if (Host() is not { } host) return;
-        host.DragSourceEndedAt(x, y, operation);
-        host.DragSourceSystemDragEnded();
-    }
-
     private bool BeginInternalDrag(DragOperationsMask allowed, IDragData data, int x, int y)
     {
         var host = Host();
@@ -132,7 +100,7 @@ public sealed partial class BrowserTab
     }
 
     /// <summary>A drag that started in the page (an image, a link, a draggable card) is in progress.</summary>
-    internal bool IsDraggingInPage => _internalDrag || _systemDrag;
+    internal bool IsDraggingInPage => _internalDrag;
 
     // Elements that react to the mouse on their own: pressing on them is not pressing on empty page.
     private const string InteractiveSelector =
@@ -197,20 +165,16 @@ public sealed partial class BrowserTab
     }
 
 
-    private DragOperationsMask _dropAllowed = DragOperationsMask.Every;
-
-    /// <param name="allowed">What the source allows: everything from other apps, the page's own mask for its drags.</param>
-    internal void ExternalDragEnter(IDragData data, int x, int y, DragOperationsMask allowed = DragOperationsMask.Every)
+    internal void ExternalDragEnter(IDragData data, int x, int y)
     {
         _dragOperation = DragOperationsMask.None;
-        _dropAllowed = allowed;
-        Host()?.DragTargetDragEnter(data, new MouseEvent(x, y, CefEventFlags.None), allowed);
+        Host()?.DragTargetDragEnter(data, new MouseEvent(x, y, CefEventFlags.None), DragOperationsMask.Every);
     }
 
     /// <summary>The operation the page accepts at this point, according to CEF's last answer.</summary>
     internal DragOperationsMask ExternalDragOver(int x, int y)
     {
-        Host()?.DragTargetDragOver(new MouseEvent(x, y, CefEventFlags.None), _dropAllowed);
+        Host()?.DragTargetDragOver(new MouseEvent(x, y, CefEventFlags.None), DragOperationsMask.Every);
         return _dragOperation;
     }
 

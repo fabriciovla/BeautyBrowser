@@ -407,9 +407,9 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
         public void OnCursorChange(nint cursor, CursorType type, CursorInfo customCursorInfo) =>
             tab.OnUi(() => tab.CursorChanged?.Invoke(type));
 
-        // Drags that start in the page become Windows drags (see BrowserTab.Features and BrowserView.DragDrop).
+        // Drags that start in the page are handled inside the page (see BrowserTab.Features).
         public bool StartDragging(IDragData dragData, DragOperationsMask mask, int x, int y) =>
-            tab.StartDrag(mask, dragData, x, y);
+            tab.BeginInternalDrag(mask, dragData, x, y);
 
         // CEF reports which operation the page would accept at the current point.
         public void UpdateDragCursor(DragOperationsMask operation) => tab._dragOperation = operation;

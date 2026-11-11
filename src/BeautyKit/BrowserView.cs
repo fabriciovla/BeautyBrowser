@@ -107,7 +107,7 @@ public sealed partial class BrowserView : ContentControl
         PointerCaptureLost += (_, _) =>
         {
             EndWindowDrag();
-            if (_pageDrag is null) _tab?.SendCaptureLost(); // a page drag that left for Windows keeps going
+            _tab?.SendCaptureLost();
         };
 
         KeyDown += (_, e) => OnKey(e, up: false);
@@ -134,7 +134,6 @@ public sealed partial class BrowserView : ContentControl
                 _tab.CursorChanged -= OnCursorChanged;
                 _tab.ContextMenuRequested -= ShowContextMenu;
                 _tab.KeyNotHandled -= OnPageKeyNotHandled;
-                _tab.SystemDragStarter = null;
                 _tab.SendFocus(false);
                 _tab.SetHidden(true);
             }
@@ -148,7 +147,6 @@ public sealed partial class BrowserView : ContentControl
                 _tab.CursorChanged += OnCursorChanged;
                 _tab.ContextMenuRequested += ShowContextMenu;
                 _tab.KeyNotHandled += OnPageKeyNotHandled;
-                _tab.SystemDragStarter = StartPageDrag;
                 _tab.SetHidden(false);
                 UpdateSize();
                 if (FocusState != FocusState.Unfocused) _tab.SendFocus(true);
@@ -256,7 +254,6 @@ public sealed partial class BrowserView : ContentControl
     {
         if (_tab is null) return;
         var point = e.GetCurrentPoint(this);
-        _lastPoint = point;
 
         if (_windowDragging)
         {
@@ -319,7 +316,6 @@ public sealed partial class BrowserView : ContentControl
         if (ButtonOf(point.Properties.PointerUpdateKind) is not { } button) return;
 
         LastPressPosition = point.Position;
-        _lastPoint = point;
         Focus(FocusState.Pointer);
         CapturePointer(e.Pointer);
 
