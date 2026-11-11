@@ -56,6 +56,7 @@
             <KeyboardAccelerator Key="K" Invoked="Search_Invoked" Modifiers="Control" />
             <KeyboardAccelerator Key="E" Invoked="Search_Invoked" Modifiers="Control" />
             <KeyboardAccelerator Key="F11" Invoked="Fullscreen_Invoked" />
+            <KeyboardAccelerator Key="Delete" Invoked="ClearData_Invoked" Modifiers="Control,Shift" />
         </Grid.KeyboardAccelerators>
 
         <!-- The theme color over the window glass (transparent for Classic, see AppTheme) and its grain. -->
