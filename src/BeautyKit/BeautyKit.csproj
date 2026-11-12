@@ -14,8 +14,6 @@
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Previews of the apps shown on the start page (beauty://newtab). -->
-    <EmbeddedResource Include="Assets\StartPage\*.webp" LogicalName="BeautyKit.StartPage.%(Filename)%(Extension)" />
     <!-- The people who contributed to this release (tools\update-contributors.ps1), shown at the bottom of the start page. -->
     <EmbeddedResource Include="Assets\StartPage\contributors.json" LogicalName="BeautyKit.StartPage.contributors.json" />
   </ItemGroup>
