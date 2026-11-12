@@ -4,7 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File tools\publish-release.ps1              (everything)
 #   powershell -ExecutionPolicy Bypass -File tools\publish-release.ps1 -SkipBuild   (reuses artifacts\BeautyBrowserSetup.exe)
 #
-# Before running it: raise <Version> in version.props, merge to main and push. It runs here, not on GitHub Actions,
+# Before running it: raise <Version> in version.props, run tools\update-contributors.ps1, merge to main and push. It runs here, not on GitHub Actions,
 # because releases ship CEF with proprietary codecs (third_party\cef-codecs, built by tools\build-cef-codecs.ps1),
 # which only exists on this machine.
 param([switch]$SkipBuild)
@@ -39,6 +39,13 @@ $changelog = Get-Content (Join-Path $root "CHANGELOG.md") -Raw -Encoding utf8
 $section = [regex]::Match($changelog, "(?ms)^## \[$([regex]::Escape($version))\][^\n]*\n(.*?)(?=^## \[|\z)")
 if (-not $section.Success -or -not $section.Groups[1].Value.Trim()) { throw "CHANGELOG.md has no section for ${version}: write what this release changes." }
 $notes = Join-Path $artifacts "release-notes.md"
+# Who took part, from contributors.json (tools\update-contributors.ps1): the start page shows them, so it must be this
+# release's list. They also go at the end of the release notes, where GitHub shows their avatars.
+$contributors = Get-Content (Join-Path $root "src\BeautyKit\Assets\StartPage\contributors.json") -Raw -Encoding utf8 | ConvertFrom-Json
+if ($contributors.version -ne $version) { throw "contributors.json is for $($contributors.version): run tools\update-contributors.ps1 in the release PR." }
+$credits = @($contributors.contributors | ForEach-Object { if ($_.login) { "@$($_.login)" } else { $_.name } })
+$releaseNotes = $section.Groups[1].Value.Trim()
+if ($credits.Count) { $releaseNotes += "`n`n### Contributors`n" + ($credits -join ", ") }
 gh auth status *> $null
 if ($LASTEXITCODE -ne 0) { throw "GitHub CLI is not signed in: run 'gh auth login'." }
 
@@ -73,7 +80,7 @@ git tag -a $tag -m "Beauty Browser $version"
 git push origin $tag
 if ($LASTEXITCODE -ne 0) { throw "Could not push $tag." }
 New-Item -ItemType Directory -Force $artifacts | Out-Null
-Set-Content -Path $notes -Value $section.Groups[1].Value.Trim() -Encoding utf8
+Set-Content -Path $notes -Value $releaseNotes -Encoding utf8
 gh release create $tag $setup $checksum $signature --title "Beauty Browser $version" --notes-file $notes
 if ($LASTEXITCODE -ne 0) { throw "Could not create the release (the tag $tag is already pushed)." }
 

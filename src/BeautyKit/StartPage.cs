@@ -85,6 +85,56 @@ public static class StartPage
         }
     }
 
+    public const string RepositoryUrl = "https://github.com/fabriciovla/BeautyBrowser";
+
+    private sealed record Contributor(string Login, string Name, string Avatar);
+    private sealed record ContributorFile(string Version, Contributor[] Contributors);
+
+    // The language only changes on restart, so the footer is built once.
+    private static readonly Lazy<string> Footer = new(BuildFooter);
+
+    /// <summary>
+    /// The line at the bottom: the version, the people who contributed to this release (contributors.json, written by
+    /// tools\update-contributors.ps1 for each release) and a link to take part on GitHub.
+    /// </summary>
+    private static string BuildFooter()
+    {
+        var contributors = Array.Empty<Contributor>();
+        try
+        {
+            using var stream = typeof(StartPage).Assembly.GetManifestResourceStream("BeautyKit.StartPage.contributors.json");
+            if (stream is not null)
+                contributors = JsonSerializer.Deserialize<ContributorFile>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                    ?.Contributors ?? [];
+        }
+        catch (JsonException) { }
+
+        static string E(string s) => System.Net.WebUtility.HtmlEncode(s);
+        var version = typeof(StartPage).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "";
+
+        var html = new StringBuilder($"<footer class=\"in\" style=\"animation-delay:.2s\"><span>Beauty Browser {E(version)}</span>");
+        var people = contributors.Where(c => !string.IsNullOrEmpty(c.Name)).ToArray();
+        if (people.Length > 0)
+        {
+            html.Append($"<span class=\"dot\">·</span><span>{E(L.T("Contributors", "Contribuidores"))}</span><span class=\"faces\">");
+            foreach (var c in people)
+            {
+                var label = string.IsNullOrEmpty(c.Login) || c.Login == c.Name ? c.Name : $"{c.Name} (@{c.Login})";
+                var face = c.Avatar?.StartsWith("data:image/", StringComparison.Ordinal) == true
+                    ? $"<img src=\"{E(c.Avatar)}\" alt=\"\">"
+                    : $"<i>{E(c.Name[..1].ToUpperInvariant())}</i>";
+                html.Append(string.IsNullOrEmpty(c.Login)
+                    ? $"<span class=\"face\" title=\"{E(label)}\">{face}</span>"
+                    : $"<a class=\"face\" href=\"https://github.com/{Uri.EscapeDataString(c.Login)}\" title=\"{E(label)}\">{face}</a>");
+            }
+            html.Append("</span>");
+        }
+        html.Append($"<span class=\"dot\">·</span><a class=\"join\" href=\"{RepositoryUrl}\">{E(L.T("Contribute on GitHub", "Colaborar en GitHub"))} ↗</a></footer>");
+        return html.ToString();
+    }
+
     private static string Html(bool isPrivate)
     {
         var template = BrowserTab.SearchUrlTemplate;
@@ -106,7 +156,8 @@ public static class StartPage
                 : new[] { "Good morning.", "Good afternoon.", "Good evening.", "What are we looking for today?" }))
             .Replace("__ENGINE__", engine)
             .Replace("__SEARCH__", Json(template))
-            .Replace("__APPS__", Json(apps));
+            .Replace("__APPS__", Json(apps))
+            .Replace("__FOOTER__", Footer.Value);
     }
 
     private const string Page = """
@@ -200,6 +251,19 @@ public static class StartPage
           :is(.private, .dark) button.on { background: #ececf1; color: #1d1d20; }
           .dark .card { background: #2c2c33; box-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 10px 28px rgba(0, 0, 0, .4); }
           .dark .c1::before { background: #ececf1; }
+          /* Version, contributors (avatars like GitHub's) and the link to take part. */
+          footer { position: fixed; left: 0; right: 0; bottom: 22px; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: var(--soft); }
+          footer .dot { opacity: .6; }
+          .faces { display: flex; padding-left: 6px; }
+          .face { display: grid; place-items: center; width: 24px; height: 24px; margin-left: -6px; border-radius: 50%; overflow: hidden; background: #dcdce2; box-shadow: 0 0 0 2px #ececef; transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+          .face:hover { transform: translateY(-2px); z-index: 1; }
+          .face img { width: 100%; height: 100%; display: block; }
+          .face i { font-style: normal; font-size: 11px; font-weight: 600; color: #6e6e76; }
+          footer a.join { color: var(--soft); text-decoration: none; transition: color .15s; }
+          footer a.join:hover { color: var(--text); }
+          :is(.private, .dark) .face { background: #38383f; box-shadow: 0 0 0 2px #1d1d22; }
+          :is(.private, .dark) .face i { color: #b4b4be; }
+          @media (max-height: 520px) { footer { display: none; } }
           .private .note { display: block; max-width: 470px; margin: 12px 0 0; font-size: 14.5px; line-height: 1.55; color: var(--soft); text-align: center; }
         </style>
         </head>
@@ -224,6 +288,7 @@ public static class StartPage
           <h1 class="in" style="animation-delay:.1s"></h1>
           <p class="note in" style="animation-delay:.15s">__PRIVATE_NOTE__</p>
         </main>
+        __FOOTER__
         <div class="showcase"></div>
         <script>
           const SEARCH = __SEARCH__;
