@@ -72,6 +72,7 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
         _privateContext = privateContext;
         _ui = ui;
         _url = url;
+        RegisterForBeginFrames();
 
         var browserSettings = CefSharp.Core.ObjectFactory.CreateBrowserSettings(autoDispose: true);
         browserSettings.WindowlessFrameRate = FrameRate;
@@ -162,6 +163,7 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
         var windowInfo = CefSharp.Core.ObjectFactory.CreateWindowInfo();
         windowInfo.SetAsWindowless(hostWindow); // the main window owns native dialogs and menus
         windowInfo.SharedTextureEnabled = UseGpu; // frames stay on the GPU (OnAcceleratedPaint)
+        windowInfo.ExternalBeginFrameEnabled = ExternalBeginFrames;
         if (mode == TabCreation.WhenShown)
         {
             _pendingWindowInfo = windowInfo;
@@ -329,8 +331,11 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
         Host()?.SendMouseClickEvent(new MouseEvent(x, y, flags), button, up, clickCount);
     }
 
-    internal void SendMouseWheel(int x, int y, CefEventFlags flags, int deltaX, int deltaY) =>
+    internal void SendMouseWheel(int x, int y, CefEventFlags flags, int deltaX, int deltaY)
+    {
+        FrameLog.Add('W', deltaY.ToString()); // TEMP-PERF
         Host()?.SendMouseWheelEvent(new MouseEvent(x, y, flags), deltaX, deltaY);
+    }
 
     internal void SendKey(KeyEvent keyEvent) => Host()?.SendKeyEvent(keyEvent);
 
@@ -426,6 +431,7 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        UnregisterForBeginFrames();
         Lingering.Remove(this);
         DismissPermissionRequests();
         _browser.Dispose();
@@ -713,6 +719,7 @@ public sealed partial class BrowserTab : INotifyPropertyChanged, IDisposable
                 var popup = new BrowserTab(tab._hostWindow, tab._ui, string.IsNullOrEmpty(targetUrl) ? "about:blank" : targetUrl, TabCreation.Popup, tab._privateContext);
                 windowInfo.SetAsWindowless(tab._hostWindow);
                 windowInfo.SharedTextureEnabled = UseGpu;
+                windowInfo.ExternalBeginFrameEnabled = ExternalBeginFrames;
                 browserSettings.WindowlessFrameRate = FrameRate;
                 newBrowser = popup._browser;
                 tab.OnUi(() => tab.PopupOpened?.Invoke(tab, popup));

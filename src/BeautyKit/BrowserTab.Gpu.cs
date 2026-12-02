@@ -39,6 +39,7 @@ public sealed partial class BrowserTab
             else
             {
                 Gpu.CopyShared(sharedHandle, ref _gpuFrame);
+                FrameLog.Add('P'); // TEMP-PERF
                 FrameChanged();
             }
             GpuFrameArrived?.Invoke();

@@ -75,6 +75,8 @@ public sealed class BrowserEngine : IDisposable
         // "popup blocked" notice nor let the user allow the site. With it off, TabLifeSpanHandler decides (see
         // BrowserTab.Notices): user-initiated popups open, the rest are blocked and reported.
         settings.CefCommandLineArgs.Add("disable-popup-blocking");
+        // TEMP-PERF (never commit)
+        if (Environment.GetEnvironmentVariable("BB_CDP") is { } cdp) settings.RemoteDebuggingPort = int.Parse(cdp);
 
         if (!hardwareAcceleration)
         {
@@ -91,11 +93,17 @@ public sealed class BrowserEngine : IDisposable
             settings.CefCommandLineArgs.Add("disable-gpu-rasterization");
         }
 
+        if (Environment.GetEnvironmentVariable("BB_GPURASTER") == "1") settings.CefCommandLineArgs.Remove("disable-gpu-rasterization");
+        foreach (var f in (Environment.GetEnvironmentVariable("BB_FLAGS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)) // TEMP-PERF
+        { var kv = f.Split('=', 2); settings.CefCommandLineArgs[kv[0]] = kv.Length > 1 ? kv[1] : ""; }
+
         // With hardware acceleration frames travel as shared GPU textures at the monitor's refresh rate; without it
         // they go through the CPU at 60 fps.
         BrowserTab.UseGpu = hardwareAcceleration && Gpu.TryInitialize();
         BrowserTab.FrameRate = BrowserTab.UseGpu ? Math.Clamp(DisplayRefreshRate(), 60, 240) : 60;
+        if (int.TryParse(Environment.GetEnvironmentVariable("BB_FPS"), out var fps)) BrowserTab.FrameRate = fps; // TEMP-PERF
         Gpu.WriteLog(BrowserTab.FrameRate);
+        BrowserTab.ExternalBeginFrames = BrowserTab.UseGpu && Environment.GetEnvironmentVariable("BB_EBF") == "1"; // TEMP-PERF
 
         // Windows wakes timers every ~15.6 ms, while Chromium asks for work every few ms (more at 144 Hz) and scrolling
         // stutters with that rounding. Like Chrome, request 1 ms timer resolution while running.
@@ -106,9 +114,22 @@ public sealed class BrowserEngine : IDisposable
             throw new InvalidOperationException("Could not start Chromium (CEF).");
 
         pump.Start();
+        BrowserTab.StartBeginFrames();
         Blocking.ContentBlocker.Initialize(ui); // loads the saved filter lists and updates them
         return new BrowserEngine(hostWindow, ui, pump);
     }
+
+    // TEMP-PERF: Windows 11 ignores timeBeginPeriod for processes without visible windows (the GPU process) unless
+    // they opt out of timer-resolution power throttling.
+    private static void HighResTimerInHelper()
+    {
+        var state = new int[] { 1, 4 /* PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION */, 0 /* StateMask: off */ };
+        SetProcessInformation(System.Diagnostics.Process.GetCurrentProcess().Handle, 4 /* ProcessPowerThrottling */, state, 12);
+        TimeBeginPeriod(1);
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool SetProcessInformation(nint process, int infoClass, int[] info, int size);
 
     internal const string PageTokenVariable = "BEAUTYBROWSER_PAGE_TOKEN";
 
@@ -127,6 +148,7 @@ public sealed class BrowserEngine : IDisposable
         if (type is null) return -1;
 
         SuppressCrashDialogs();
+        if (Environment.GetEnvironmentVariable("BB_SUBTIMER") == "1") HighResTimerInHelper(); // TEMP-PERF
 
         // Render processes carry our injector (blocker scriptlets, cosmetic filters and the media detector), which has
         // to act before the site's scripts. This is SelfHost.Main with a render process handler.
@@ -281,7 +303,9 @@ public sealed class BrowserEngine : IDisposable
         private readonly DispatcherQueueTimer _timer;
         private readonly Timer _delayTimer;
         private bool _running;
-        private bool _inWork;
+        private bool _inWork; // TEMP-PERF
+        private long _due; // TEMP-PERF
+        private long _last, _lastLog; private int _calls, _slow, _gaps; private double _max;
 
         public MessagePump(DispatcherQueue ui)
         {
@@ -311,6 +335,7 @@ public sealed class BrowserEngine : IDisposable
         protected override void OnScheduleMessagePumpWork(long delay)
         {
             if (!_running) return;
+            System.Threading.Interlocked.Exchange(ref _due, System.Diagnostics.Stopwatch.GetTimestamp() + Math.Max(delay, 0) * System.Diagnostics.Stopwatch.Frequency / 1000); // TEMP-PERF
             if (delay <= 0)
             {
                 _delayTimer.Change(Timeout.Infinite, Timeout.Infinite);
@@ -327,8 +352,26 @@ public sealed class BrowserEngine : IDisposable
         {
             if (!_running || _inWork) return; // DoMessageLoopWork is not reentrant
             _inWork = true;
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_last != 0 && (now - _last) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > 20) _gaps++;
+            _last = now; _calls++;
+            var due = System.Threading.Interlocked.Exchange(ref _due, 0);
+            if (due != 0 && now - due > System.Diagnostics.Stopwatch.Frequency * 3 / 1000) FrameLog.Add('Q', ((now - due) * 1000.0 / System.Diagnostics.Stopwatch.Frequency).ToString("F1"));
             try { Cef.DoMessageLoopWork(); }
-            finally { _inWork = false; }
+            finally
+            {
+                _inWork = false;
+                var ms = (System.Diagnostics.Stopwatch.GetTimestamp() - now) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                if (ms > 10) _slow++;
+                if (ms > 3) FrameLog.Add('D', ms.ToString("F1"));
+                if (ms > _max) _max = ms;
+                if (Environment.TickCount64 - _lastLog > 2000)
+                {
+                    _lastLog = Environment.TickCount64;
+                    File.AppendAllText(Path.Combine(Path.GetTempPath(), "bb-pump.log"), $"calls={_calls} slow(>10ms)={_slow} gaps(>20ms)={_gaps} maxWork={_max:F1}\n");
+                    _calls = _slow = _gaps = 0; _max = 0;
+                }
+            }
         }
     }
 }

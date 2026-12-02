@@ -74,6 +74,7 @@ public sealed partial class BrowserView
                 GpuCorners.Apply(_backTarget, desc.Width, desc.Height, (float)(CornerRadius.TopLeft * scale));
             }
             _swapChain.Present(0, PresentFlags.None);
+            FrameLog.Add('S'); // TEMP-PERF
             if (++Gpu.FramesPresented == 1) Gpu.WriteLog(BrowserTab.FrameRate);
         }
         catch (Exception ex)

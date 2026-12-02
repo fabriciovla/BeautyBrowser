@@ -273,6 +273,7 @@ public static class ContentBlocker
             var state = JsonSerializer.Deserialize(File.ReadAllText(BlockerAssets.StatePath), BlockingJson.Default.BlockerState);
             if (state is null) return;
             _enabled = state.Enabled;
+            if (Environment.GetEnvironmentVariable("BB_NOBLOCK") == "1") _enabled = false; // TEMP-PERF
             _allowed = new HashSet<string>(state.AllowedSites, StringComparer.Ordinal);
         }
         catch { }
