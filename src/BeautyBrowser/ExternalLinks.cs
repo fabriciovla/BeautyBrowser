@@ -12,7 +12,7 @@ namespace BeautyBrowser;
 internal static class ExternalLinks
 {
     private const string OpenSwitch = "--beauty-open=";
-    private static readonly string PipeName = "BeautyBrowser.Open." + Environment.UserName;
+    private static readonly string PipeName = "BeautyBrowser.Open." + Environment.UserName + Environment.GetEnvironmentVariable("BB_TEST_ROOT")?.Length;
 
     /// <summary>The link the app was opened with, if any (also a path to a local .html file).</summary>
     public static string? FromCommandLine()

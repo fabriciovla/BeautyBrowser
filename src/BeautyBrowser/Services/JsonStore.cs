@@ -6,7 +6,7 @@ namespace BeautyBrowser.Services;
 internal static class JsonStore
 {
     public static string Folder { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeautyBrowser");
+        (Environment.GetEnvironmentVariable("BB_TEST_ROOT") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "BeautyBrowser");
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 

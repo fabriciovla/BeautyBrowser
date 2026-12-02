@@ -49,7 +49,7 @@ internal static class BlockerAssets
     ];
 
     public static string Folder { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeautyBrowser", "Blocker");
+        (Environment.GetEnvironmentVariable("BB_TEST_ROOT") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "BeautyBrowser", "Blocker");
 
     public static string ListsFolder => Path.Combine(Folder, "lists");
     public static string UboFolder => Path.Combine(Folder, "ubo");

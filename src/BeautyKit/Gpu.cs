@@ -127,7 +127,7 @@ internal static class Gpu
     {
         try
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeautyBrowser");
+            var dir = Path.Combine((Environment.GetEnvironmentVariable("BB_TEST_ROOT") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "BeautyBrowser");
             Directory.CreateDirectory(dir);
             File.WriteAllText(Path.Combine(dir, "gpu.log"),
                 $"{DateTime.Now:s} gpu={(BrowserTab.UseGpu ? "yes" : "no")} adapter=\"{AdapterName}\" fps={frameRate} " +

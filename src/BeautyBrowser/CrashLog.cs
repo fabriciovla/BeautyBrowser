@@ -4,7 +4,7 @@ namespace BeautyBrowser;
 internal static class CrashLog
 {
     public static string FilePath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeautyBrowser", "crash.log");
+        (Environment.GetEnvironmentVariable("BB_TEST_ROOT") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "BeautyBrowser", "crash.log");
 
     public static void Install(Microsoft.UI.Xaml.Application app)
     {

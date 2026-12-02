@@ -28,7 +28,7 @@ public partial class App : Application
     {
         // Single instance: Chromium cannot open the same profile twice. If a BeautyBrowser is already running,
         // bring it to the front and exit.
-        _singleInstance = new Mutex(initiallyOwned: true, @"Local\BeautyBrowser.SingleInstance", out var firstInstance);
+        _singleInstance = new Mutex(initiallyOwned: true, @"Local\BeautyBrowser.SingleInstance" + Environment.GetEnvironmentVariable("BB_TEST_ROOT")?.Length, out var firstInstance);
         var link = ExternalLinks.FromCommandLine();
         // The running one may be closing (its window already hidden while Chromium shuts down): wait for it to finish
         // and open normally, rather than bringing back a window that is going away.

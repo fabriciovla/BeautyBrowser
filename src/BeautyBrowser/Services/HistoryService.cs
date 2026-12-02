@@ -88,7 +88,7 @@ public sealed class HistoryService
         try
         {
             var jsonPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                (Environment.GetEnvironmentVariable("BB_TEST_ROOT") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)),
                 "BeautyBrowser", "history.json");
 
             if (File.Exists(jsonPath))

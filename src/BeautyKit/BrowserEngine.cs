@@ -27,7 +27,7 @@ public sealed class BrowserEngine : IDisposable
     }
 
     public static string DefaultProfileDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        (Environment.GetEnvironmentVariable("BB_TEST_ROOT") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)),
         "BeautyBrowser", "Profiles", "Default");
 
     public static string ChromiumVersion => Cef.ChromiumVersion;
@@ -58,8 +58,14 @@ public sealed class BrowserEngine : IDisposable
             // Chromium's helper processes are this same executable (see RunSubprocessIfRequested), so they use the
             // .NET runtime bundled with the app.
             BrowserSubprocessPath = Environment.ProcessPath!,
+            CommandLineArgsDisabled = true,
         };
 
+        if (Environment.GetEnvironmentVariable("BB_TEST_CDP") is { } cdp) // TEMP test only, not committed
+        {
+            settings.RemoteDebuggingPort = int.Parse(cdp);
+            settings.CefCommandLineArgs.Add("remote-allow-origins", "*");
+        }
         StartPage.Register(settings); // beauty://newtab
 
         // Secret of the password manager's messages: render processes inherit it as an environment variable (Chromium
@@ -117,7 +123,7 @@ public sealed class BrowserEngine : IDisposable
     /// </summary>
     public static int RunSubprocessIfRequested(string[] args)
     {
-        var type = args.FirstOrDefault(a => a.StartsWith("--type=", StringComparison.Ordinal))?[7..];
+        var type = args.Length > 0 && args[0].StartsWith("--type=", StringComparison.Ordinal) ? args[0][7..] : null;
         if (type is null) return -1;
 
         SuppressCrashDialogs();
